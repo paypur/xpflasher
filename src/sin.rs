@@ -13,6 +13,7 @@ use std::ffi::CStr;
 use std::fs;
 use std::fs::File;
 use std::io::{Read, Seek};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use tar::{Archive, Entry, EntryType};
 
@@ -20,7 +21,7 @@ pub struct Sin {
     pub prefix: String,
     other: bool,
     cms: Vec<u8>,
-    chunks: Vec<Vec<u8>>,
+    sparse_images: Vec<Vec<u8>>,
 }
 
 impl Sin {
@@ -29,8 +30,8 @@ impl Sin {
 
         let mut prefix = None;
         let other = path.to_string_lossy().contains("_other");
-        let mut cms = Vec::<u8>::new();
-        let mut chunks = Vec::<Vec<u8>>::new();
+        let mut cms = vec!();
+        let mut sparse_images = vec!();
 
         for entry in open_sin_archive(path)?
             .entries()? {
@@ -44,29 +45,25 @@ impl Sin {
                 prefix = Some(Self::entry_prefix(&entry)?);
             }
 
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut buf)?;
+
             match Self::entry_extension(&entry)?.as_str() {
-                "cms" => {
-                    cms.reserve_exact(entry.size() as usize);
-                    entry.read_to_end(cms.as_mut())?;
-                },
-                _ => {
-                    let mut chunk = Vec::<u8>::with_capacity(entry.size() as usize);
-                    entry.read_to_end(&mut chunk)?;
-                    chunks.push(chunk);
-                }
+                "cms" => cms = buf,
+                _ => sparse_images.push(buf)
             }
         }
 
         let prefix = prefix.ok_or_else(|| anyhow!("Failed to get prefix from {}", path.display()))?;
         ensure!(!cms.is_empty(), "No cms found in {}", path.display());
-        ensure!(!chunks.is_empty(), "No chunks found in {}", path.display());
+        ensure!(!sparse_images.is_empty(), "No sparse images found in {}", path.display());
 
-        Ok(Self { prefix, other, cms, chunks })
+        Ok(Self { prefix, other, cms, sparse_images })
     }
 
     /// Only validates the sha256 hash of each sparse chunk, but does not validate the chain of trust
     pub fn validate(self) -> anyhow::Result<Self> {
-        let content_info = ContentInfo::from_der(self.cms.as_slice())?;
+        let content_info = ContentInfo::from_der(self.cms.deref())?;
         let signed_data = content_info.content.decode_as::<SignedData>()?;
         let any = signed_data.encap_content_info.econtent.context("Missing encapsulated content (sha256 hashes) from cms!")?;
 
@@ -77,9 +74,9 @@ impl Sin {
                                        .map(|slice| slice.try_into())
                                        .collect::<Result<Vec<[u8; 32]>, _>>()?;
 
-        ensure!(hashes.len() == self.chunks.len());
+        ensure!(hashes.len() == self.sparse_images.len());
 
-        for (hash, chunk) in hashes.iter().zip(self.chunks.iter()) {
+        for (hash, chunk) in hashes.iter().zip(self.sparse_images.iter()) {
             ensure!(*hash == Sha256::digest(chunk));
         }
 
@@ -104,7 +101,7 @@ impl Sin {
             }
         };
 
-        let parts = 1 + self.chunks.len() as u64;
+        let parts = 1 + self.sparse_images.len() as u64;
         let text = match (has_slot, self.other) {
             (false, _) => prefix.to_owned(),
             (true, false) => format!("{prefix} ({target_slot})"),
@@ -129,8 +126,7 @@ impl Sin {
             Ok::<(), anyhow::Error>(())
         })?;
 
-        // TODO: switch to using async writer
-        for (i, chunk) in self.chunks.iter().enumerate() {
+        for (i, chunk) in self.sparse_images.iter().enumerate() {
             progress.suspend(|| info!("Downloading sparse chunk {prefix}.{i}"));
 
             usb.download(chunk).with_context(|| format!("Failed to transfer {prefix}, chunk {i} of {parts}"))?;
@@ -184,13 +180,6 @@ impl Sin {
         Ok(())
     }
 
-    pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
-        self.chunks.iter().map(|c| c.as_slice())
-    }
-
-    pub fn size(&self) -> usize {
-        self.cms.len() + self.chunks.iter().map(|c| c.len()).sum::<usize>()
-    }
 
     /// Returns tar entry header name
     fn entry_name<'a>(entry: &'a Entry<Box<dyn Read>>) -> anyhow::Result<&'a str> {
@@ -212,6 +201,16 @@ impl Sin {
         let str = path.extension().ok_or_else(|| anyhow!("Failed to find tar entry header name extension"))?
             .to_str().context("Failed convert path back into string")?;
         Ok(str.to_owned())
+    }
+
+    #[cfg(test)]
+    pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
+        self.sparse_images.iter().map(Vec::as_slice)
+    }
+
+    #[cfg(test)]
+    pub fn size(&self) -> usize {
+        self.cms.len() + self.sparse_images.iter().map(|c| c.len()).sum::<usize>()
     }
 }
 
