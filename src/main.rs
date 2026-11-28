@@ -8,6 +8,7 @@ use anyhow::{Context, bail, ensure};
 use log::{debug, warn};
 use nusb::Speed;
 use std::backtrace::BacktraceStatus;
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 mod tests;
 mod types;
@@ -90,7 +91,7 @@ fn run() -> anyhow::Result<()> {
         Err(e) => warn!("{e}"),
     }
 
-    /* parse relevant files first */
+    /* parsing */
     let mut bar = ProgressBar::new(4, "Parsing firmware files");
 
     let update_xml = UpdateXml::from_dir(".")?;
@@ -110,6 +111,11 @@ fn run() -> anyhow::Result<()> {
         }
     };
     bar.okay();
+
+    /* validation */
+    sins.par_iter()
+        .chain(partition.par_iter())
+        .try_for_each(Sin::validate)?;
 
     println!("Ready to flash device, press ENTER to continue ...");
     pause();

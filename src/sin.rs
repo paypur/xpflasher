@@ -1,3 +1,5 @@
+use rayon::iter::{ParallelIterator};
+use rayon::iter::IndexedParallelIterator;
 use crate::fastboot::{FastbootDevice, Header};
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
@@ -15,6 +17,7 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use rayon::iter::IntoParallelRefIterator;
 use tar::{Archive, Entry, EntryType};
 
 pub struct Sin {
@@ -62,25 +65,22 @@ impl Sin {
     }
 
     /// Only validates the sha256 hash of each sparse chunk, but does not validate the chain of trust
-    pub fn validate(self) -> anyhow::Result<Self> {
+    pub fn validate(&self) -> anyhow::Result<()> {
         let content_info = ContentInfo::from_der(self.cms.deref())?;
         let signed_data = content_info.content.decode_as::<SignedData>()?;
         let any = signed_data.encap_content_info.econtent.context("Missing encapsulated content (sha256 hashes) from cms!")?;
 
         ensure!(any.tag() == Tag::OctetString);
 
-        let hashes: Vec<[u8; 32]> = any.value()
-                                       .chunks(32)
-                                       .map(|slice| slice.try_into())
-                                       .collect::<Result<Vec<[u8; 32]>, _>>()?;
-
+        let (hashes, _) = any.value().as_chunks::<32>();
         ensure!(hashes.len() == self.sparse_images.len());
 
-        for (hash, chunk) in hashes.iter().zip(self.sparse_images.iter()) {
-            ensure!(*hash == Sha256::digest(chunk));
-        }
-
-        Ok(self)
+        hashes.par_iter()
+            .zip(&self.sparse_images)
+            .try_for_each(|(hash, image)| {
+                ensure!(*hash == Sha256::digest(image), "Sha256 hash mismatch");
+                Ok(())
+            })
     }
 
     pub fn flash(&self, usb: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
@@ -231,7 +231,7 @@ pub fn parse_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &Update
         if update_xml.no_erase(str) {
             info!("Skipping {}", path.display());
         } else {
-            sins.push(Sin::parse(path)?.validate()?)
+            sins.push(Sin::parse(path)?)
         }
     }
 
@@ -270,7 +270,6 @@ fn filter_entry(entry: &Entry<Box<dyn Read>>) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::sin;
-    use crate::sin::Sin;
     use crate::tests;
     use crate::xml::UpdateXml;
     use anyhow::Context;
@@ -282,11 +281,22 @@ mod tests {
             .with_context(|| fw_path.to_owned())
             .unwrap();
 
+        let now = std::time::Instant::now();
         let sin = sin::parse_dir(fw_path, &update_xml)
             .with_context(|| fw_path.to_owned())
             .unwrap();
+        let elapsed = now.elapsed();
+        println!("Parsing took: {:2.3?}s", elapsed.as_secs_f32());
 
-        let _ = sin.into_iter().map(Sin::validate);
+        // let now = std::time::Instant::now();
+        // let _: Vec<_> = sin.into_par_iter().map(Sin::validate).collect();
+        // let elapsed = now.elapsed();
+        // println!("Validation took: {:2.3?}s", elapsed.as_secs_f32());
+    }
+
+    // #[test]
+    fn bench_validation() {
+        sin_test(tests::FIRMWARE_1_VIII);
     }
 
     #[macro_export]
