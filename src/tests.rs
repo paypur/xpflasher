@@ -1,112 +1,104 @@
-pub const FIRMWARE_1_VIII: &str = "tests/data/XQ-GE44_Customized_JP_73.0.A.2.62";
-pub const FIRMWARE_10_VIII: &str = "tests/data/XQ-GH44_Customized_JP_74.1.A.2.42";
-pub const FIRMWARE_1_VII: &str = "tests/data/XQ-FS54_Customized_EU_UK_71.2.A.2.70";
-pub const FIRMWARE_10_VII: &str = "tests/data/XQ-FE54_Customized_EU_UK_72.2.A.2.58";
-pub const FIRMWARE_1_VI: &str = "tests/data/XQ-EC72_Customized_HK_69.2.A.4.110";
-pub const FIRMWARE_10_VI: &str = "tests/data/XQ-ES72_Customized_TW_70.2.A.4.203";
-pub const FIRMWARE_1_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
-pub const FIRMWARE_5_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
-pub const FIRMWARE_10_V: &str = "tests/data/XQ-CQ72_Customized_HK_64.2.A.2.272";
-pub const FIRMWARE_1: &str = "tests/data/J9150_Customized_JP_55.2.A.4.332-R5C";
-pub const FIRMWARE_5: &str = "tests/data/J9260_Customized_JP_55.2.A.4.332-R4C";
-pub const FIRMWARE_8_LITE: &str = "tests/data/J3273_MVNO_JP_56.1.A.0.540-R7C";
-pub const FIRMWARE_10: &str = "tests/data/I4193_Customized_TW_53.1.A.3.105-R4C";
-pub const FIRMWARE_ACE: &str = "tests/data/J3173_Rakuten_JP_53.0.C.1.479-R23A";
-pub const FIRMWARE_XZ2_COMPACT: &str = "tests/data/H8314_Customized_US_52.1.A.3.137-R7C";
+#[cfg(test)]
+pub mod test_consts {
+    pub const FIRMWARE_1_VIII: &str = "tests/data/XQ-GE44_Customized_JP_73.0.A.2.62";
+    pub const FIRMWARE_10_VIII: &str = "tests/data/XQ-GH44_Customized_JP_74.1.A.2.42";
+    pub const FIRMWARE_1_VII: &str = "tests/data/XQ-FS54_Customized_EU_UK_71.2.A.2.70";
+    pub const FIRMWARE_10_VII: &str = "tests/data/XQ-FE54_Customized_EU_UK_72.2.A.2.58";
+    pub const FIRMWARE_1_VI: &str = "tests/data/XQ-EC72_Customized_HK_69.2.A.4.110";
+    pub const FIRMWARE_10_VI: &str = "tests/data/XQ-ES72_Customized_TW_70.2.A.4.203";
+    pub const FIRMWARE_1_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
+    pub const FIRMWARE_5_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
+    pub const FIRMWARE_10_V: &str = "tests/data/XQ-CQ72_Customized_HK_64.2.A.2.272";
+    pub const FIRMWARE_PRO: &str = "tests/data/XQ-AQ52_Customized_EU_58.2.A.10.240-R4C";
+    pub const FIRMWARE_1: &str = "tests/data/J9150_Customized_JP_55.2.A.4.332-R5C";
+    pub const FIRMWARE_5: &str = "tests/data/J9260_Customized_JP_55.2.A.4.332-R4C";
+    pub const FIRMWARE_8_LITE: &str = "tests/data/J3273_MVNO_JP_56.1.A.0.540-R7C";
+    pub const FIRMWARE_10: &str = "tests/data/I4193_Customized_TW_53.1.A.3.105-R4C";
+    pub const FIRMWARE_ACE: &str = "tests/data/J3173_Rakuten_JP_53.0.C.1.479-R23A";
+    pub const FIRMWARE_XZ2_COMPACT: &str = "tests/data/H8314_Customized_US_52.1.A.3.137-R7C";
+}
 
-pub fn init_logger() {
-    let _ = env_logger::builder()
-        .is_test(true)
-        .try_init();
+pub mod test_utils {
+    use crate::fastboot::FastbootDevice;
+    use std::sync::{Mutex, OnceLock};
+    static DEVICE: OnceLock<Mutex<FastbootDevice>> = OnceLock::new();
+
+    pub fn init_logger() {
+        let _ = env_logger::builder()
+            .is_test(true)
+            .try_init();
+    }
+
+    pub fn get_device() -> &'static Mutex<FastbootDevice> {
+        DEVICE.get_or_init(|| Mutex::new(FastbootDevice::open().expect("Failed to open fastboot device")))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs};
-
-    use std::sync::{Mutex, OnceLock};
-    use crate::fastboot::FastbootDevice;
+    use super::test_utils::*;
     use crate::sin::Sin;
-    use crate::utils::is_sin_file;
+    use crate::types::Slot;
 
-    static DEVICE: OnceLock<Mutex<FastbootDevice>> = OnceLock::new();
-
-    fn get_device() -> &'static Mutex<FastbootDevice> {
-        DEVICE.get_or_init(|| Mutex::new(FastbootDevice::open().expect("Failed to open fastboot device")))
+    fn data_rate<T>(buffer: T, len: usize, mut consumer: impl FnMut(&T)) {
+        const MI_B: u64 = 1024 * 1024;
+        let now = std::time::Instant::now();
+        consumer(&buffer);
+        let elapsed = now.elapsed().as_secs_f64();
+        println!("Bandwidth: {:4.0} Mib/s - Duration: {:2.3}s", 8f64 * len as f64 / elapsed / MI_B as f64, elapsed);
     }
 
-    fn recover_com() {
-        env::set_current_dir("/media/secondary/xperia/H8314_Customized_US_52.1.A.3.137-R7C").unwrap();
-        // env::set_current_dir("/media/secondary/xperia/XQ-EC72_Customized_HK_69.2.A.4.110").unwrap();
-
-        let to_mib = |n: usize| -> usize { n / 1024 / 1024 };
+    // #[test]
+    fn test_max_data_rate() {
+        init_logger();
 
         let mut dev = get_device().lock().unwrap();
 
-        let paths = fs::read_dir(".").unwrap()
-            .filter_map(is_sin_file)
-            .max_by_key(|p| fs::metadata(p).unwrap().len())
-            .unwrap();
+        let max_download_size = dev.getvar_u32("max-download-size").unwrap() as usize;
+        let slot: Slot = dev.getvar_string("current-slot").unwrap().try_into().unwrap();
 
-        println!("{:?}", paths);
+        let vec = vec![0u8; max_download_size];
+        let sin = Sin::parse("tests/data/H8314_Customized_US_52.1.A.3.137-R7C/system_X-FLASH-ALL-B6B5.sin").unwrap();
 
-        let sin = Sin::parse(paths).unwrap();
+        data_rate(&sin, sin.size(), |s| Sin::flash(s, &mut *dev, slot.other()).unwrap());
+        data_rate(vec, max_download_size, |b: &Vec<u8>| dev.download(b).unwrap());
 
-        println!("Speed: {:?}", dev.speed());
-
-        let mut total = 0;
-        let mut duration = std::time::Duration::new(0, 0);
-
-        for (i, chunk) in sin.chunks().enumerate() {
-            let now = std::time::Instant::now();
-            dev.download(chunk).unwrap();
-            let elapsed = now.elapsed();
-
-            total += chunk.len();
-            duration += elapsed;
-
-            println!("Downloaded chunk {i}, {} MiB in {:3.3}s. {:3.0}MiB/s", to_mib(chunk.len()), elapsed.as_secs_f64(), to_mib(chunk.len()) as f64 / elapsed.as_secs_f64());
-        }
-
-        // xc2c usb2.1 43 MiB/s
-        // xc2c usb3 265 MiB/s
-        // 1VI usb3 414 MiB/s
-        println!("Downloaded {} MiB in {:3.3}s. Average of {:3.0}MiB/s", to_mib(total), duration.as_secs_f64(), to_mib(total) as f64 / duration.as_secs_f64());
+        dev.reboot().unwrap();
     }
 
-/*    // https://android.googlesource.com/platform/system/core/+/master/fastboot/README.md
-    // #[test]
-    fn test_fastboot_vars() {
-        let mut usb = get_device().lock().unwrap();
+    /*    // https://android.googlesource.com/platform/system/core/+/master/fastboot/README.md
+        // #[test]
+        fn test_fastboot_vars() {
+            let mut usb = get_device().lock().unwrap();
 
-        assert_eq!(reply_str(&mut usb, "getvar:max-download-size").parse::<u32>().unwrap(), 805306368);
-        assert_eq!(reply_str(&mut usb, "getvar:product"), "XQ-EC72");
-        assert_eq!(reply_str(&mut usb, "getvar:version"), "0.4");
-        assert_eq!(reply_str(&mut usb, "getvar:version-bootloader"), "8650-0001_X_Boot_SM8650_LA1.0_U_36");
-        assert_eq!(reply_str(&mut usb, "getvar:serialno"), std::env::var("SERIAL_NO").unwrap().as_str());
-        assert_eq!(reply_str(&mut usb, "getvar:secure"), "no");
-        assert_eq!(reply_str(&mut usb, "getvar:Sector-size"), "4096");
-        assert_eq!(reply_str(&mut usb, "getvar:Loader-version"), "8650-0001_X_Boot_SM8650_LA1.0_U_36");
-        assert_eq!(reply_str(&mut usb, "getvar:Phone-id"), std::env::var("PHONE_ID").unwrap().as_str());
-        assert_eq!(reply_str(&mut usb, "getvar:Device-id"), std::env::var("DEVICE_ID").unwrap().as_str());
-        assert_eq!(reply_str(&mut usb, "getvar:Platform-id"), "202270E1");
-        assert_eq!(reply_str(&mut usb, "getvar:Rooting-status"), "ROOTED");
-        assert_eq!(reply_str(&mut usb, "getvar:Ufs-info"), "KIOXIA,THGJFLT1E45BATPB,0100");
-        assert_eq!(reply_str(&mut usb, "getvar:Emmc-info"), "Emmc-info not supported");
-        assert_eq!(reply_str(&mut usb, "getvar:Default-security"), "ON");
-        assert_eq!(reply_str(&mut usb, "getvar:Keystore-counter"), "2");
-        assert_eq!(reply_str(&mut usb, "getvar:Security-state"), std::env::var("SECURITY_STATE").unwrap().as_str());
-        assert_eq!(reply_str(&mut usb, "getvar:S1-root"), "S1_Root_398d");
-        assert_eq!(reply_str(&mut usb, "getvar:Sake-root"), "5515");
+            assert_eq!(reply_str(&mut usb, "getvar:max-download-size").parse::<u32>().unwrap(), 805306368);
+            assert_eq!(reply_str(&mut usb, "getvar:product"), "XQ-EC72");
+            assert_eq!(reply_str(&mut usb, "getvar:version"), "0.4");
+            assert_eq!(reply_str(&mut usb, "getvar:version-bootloader"), "8650-0001_X_Boot_SM8650_LA1.0_U_36");
+            assert_eq!(reply_str(&mut usb, "getvar:serialno"), std::env::var("SERIAL_NO").unwrap().as_str());
+            assert_eq!(reply_str(&mut usb, "getvar:secure"), "no");
+            assert_eq!(reply_str(&mut usb, "getvar:Sector-size"), "4096");
+            assert_eq!(reply_str(&mut usb, "getvar:Loader-version"), "8650-0001_X_Boot_SM8650_LA1.0_U_36");
+            assert_eq!(reply_str(&mut usb, "getvar:Phone-id"), std::env::var("PHONE_ID").unwrap().as_str());
+            assert_eq!(reply_str(&mut usb, "getvar:Device-id"), std::env::var("DEVICE_ID").unwrap().as_str());
+            assert_eq!(reply_str(&mut usb, "getvar:Platform-id"), "202270E1");
+            assert_eq!(reply_str(&mut usb, "getvar:Rooting-status"), "ROOTED");
+            assert_eq!(reply_str(&mut usb, "getvar:Ufs-info"), "KIOXIA,THGJFLT1E45BATPB,0100");
+            assert_eq!(reply_str(&mut usb, "getvar:Emmc-info"), "Emmc-info not supported");
+            assert_eq!(reply_str(&mut usb, "getvar:Default-security"), "ON");
+            assert_eq!(reply_str(&mut usb, "getvar:Keystore-counter"), "2");
+            assert_eq!(reply_str(&mut usb, "getvar:Security-state"), std::env::var("SECURITY_STATE").unwrap().as_str());
+            assert_eq!(reply_str(&mut usb, "getvar:S1-root"), "S1_Root_398d");
+            assert_eq!(reply_str(&mut usb, "getvar:Sake-root"), "5515");
 
-        usb.get_data("Get-root-key-hash").unwrap();
-        assert_eq!(usb.reply.len(), 48);
-        assert_eq!(usb.reply.iter().map(|b| format!("{:02X}", b)).collect::<String>(), std::env::var("ROOT_KEY_HASH").unwrap());
+            usb.get_data("Get-root-key-hash").unwrap();
+            assert_eq!(usb.reply.len(), 48);
+            assert_eq!(usb.reply.iter().map(|b| format!("{:02X}", b)).collect::<String>(), std::env::var("ROOT_KEY_HASH").unwrap());
 
-        assert_eq!(reply_str(&mut usb, "getvar:slot-count"), "2");
-        assert_eq!(reply_str(&mut usb, "getvar:current-slot"), "a");
-        assert_eq!(reply_str(&mut usb, "getvar:Battery"), "Battery not supported");
-    }*/
+            assert_eq!(reply_str(&mut usb, "getvar:slot-count"), "2");
+            assert_eq!(reply_str(&mut usb, "getvar:current-slot"), "a");
+            assert_eq!(reply_str(&mut usb, "getvar:Battery"), "Battery not supported");
+        }*/
 
 
     fn test_fastboot_vars_xz2c() {
@@ -143,21 +135,4 @@ mod tests {
         assert_eq!(usb.getvar_string("has-slot:fsmetadata").unwrap(), "no");
         assert_eq!(usb.getvar_string("has-slot:dsp").unwrap(), "yes");
     }
-
-/*    #[test]
-    fn test_fastboot_flashmode() {
-        let mut usb = get_device().lock().unwrap();
-
-        enter_flash_mode(&mut *usb);
-
-        // usb.get_data("Get-ufs-info").unwrap();
-        // print_hex_ascii("READ", usb.reply.as_slice());
-
-        // let path = PathBuf::from("../../H8314_O2_Pay_monthly_UK_52.1.A.3.49-R6C/partition/partition-image-LUN0_X-FLASH-ALL-B6B5.sin");
-        // process_sins_rs(&mut usb, path, "Repartition").unwrap();
-
-        let path = PathBuf::from("../../H8314_O2_Pay_monthly_UK_52.1.A.3.49-R6C/oem_X-FLASH-CUST-B6B5.sin");
-        process_sins_rs(&mut usb, path, "flash", Slot::A);
-    }*/
-
 }

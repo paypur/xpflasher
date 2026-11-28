@@ -270,12 +270,13 @@ fn filter_entry(entry: &Entry<Box<dyn Read>>) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::sin;
-    use crate::tests;
+    use crate::tests::*;
+    use crate::tests::test_consts::*;
     use crate::xml::UpdateXml;
     use anyhow::Context;
 
     fn sin_test(fw_path: &str) {
-        tests::init_logger();
+        test_utils::init_logger();
 
         let update_xml = UpdateXml::from_dir(fw_path)
             .with_context(|| fw_path.to_owned())
@@ -294,11 +295,6 @@ mod tests {
         // println!("Validation took: {:2.3?}s", elapsed.as_secs_f32());
     }
 
-    // #[test]
-    fn bench_validation() {
-        sin_test(tests::FIRMWARE_1_VIII);
-    }
-
     #[macro_export]
     macro_rules! add_sin_test {
         ( $name:ident, $path:path ) => {
@@ -309,19 +305,20 @@ mod tests {
         };
     }
 
-    add_sin_test!(_1viii, tests::FIRMWARE_1_VIII);
-    add_sin_test!(_10viii, tests::FIRMWARE_10_VIII);
-    add_sin_test!(_1vii, tests::FIRMWARE_1_VII);
-    add_sin_test!(_10vii, tests::FIRMWARE_10_VII);
-    add_sin_test!(_1vi, tests::FIRMWARE_1_VI);
-    add_sin_test!(_10vi, tests::FIRMWARE_10_VI);
-    add_sin_test!(_1v, tests::FIRMWARE_1_V);
-    add_sin_test!(_5v, tests::FIRMWARE_5_V);
-    add_sin_test!(_10v, tests::FIRMWARE_10_V);
-    add_sin_test!(_1, tests::FIRMWARE_1);
-    add_sin_test!(_5, tests::FIRMWARE_5);
-    add_sin_test!(_8_lite, tests::FIRMWARE_8_LITE);
-    add_sin_test!(_10, tests::FIRMWARE_10);
-    add_sin_test!(ace, tests::FIRMWARE_ACE);
-    add_sin_test!(xz2_compact, tests::FIRMWARE_XZ2_COMPACT);
+    add_sin_test!(_1viii, FIRMWARE_1_VIII);
+    add_sin_test!(_10viii, FIRMWARE_10_VIII);
+    add_sin_test!(_1vii, FIRMWARE_1_VII);
+    add_sin_test!(_10vii, FIRMWARE_10_VII);
+    add_sin_test!(_1vi, FIRMWARE_1_VI);
+    add_sin_test!(_10vi, FIRMWARE_10_VI);
+    add_sin_test!(_1v, FIRMWARE_1_V);
+    add_sin_test!(_5v, FIRMWARE_5_V);
+    add_sin_test!(_10v, FIRMWARE_10_V);
+    add_sin_test!(pro, FIRMWARE_PRO);
+    add_sin_test!(_1, FIRMWARE_1);
+    add_sin_test!(_5, FIRMWARE_5);
+    add_sin_test!(_8_lite, FIRMWARE_8_LITE);
+    add_sin_test!(_10, FIRMWARE_10);
+    add_sin_test!(ace, FIRMWARE_ACE);
+    add_sin_test!(xz2_compact, FIRMWARE_XZ2_COMPACT);
 }

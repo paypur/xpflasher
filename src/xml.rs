@@ -286,12 +286,13 @@ impl UpdateXml {
         Ok(Self { set })
     }
 
-    /// Returns true for files that should not be to keep user data
+    /// Returns true for files that should not be flashed to keep user data
     /// unfortunately this won't catch files that have been renamed
     pub fn no_erase(&self, file: &str) -> bool {
         self.set.contains(file)
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.set.len()
     }
@@ -302,13 +303,14 @@ mod tests {
     use crate::utils::is_not_found;
     use crate::xml;
     use crate::xml::UpdateXml;
-    use crate::tests;
+    use crate::tests::*;
+    use crate::tests::test_consts::*;
     use anyhow::Context;
     use paste::paste;
 
     #[test]
     fn update_xml() {
-        let update_xml = UpdateXml::from_dir(tests::FIRMWARE_1_VI).unwrap();
+        let update_xml = UpdateXml::from_dir(FIRMWARE_1_VI).unwrap();
 
         assert!(update_xml.no_erase("userdata_X-FLASH-ALL-88DF.sin"));
         assert!(update_xml.no_erase("metadata_X-FLASH-ALL-88DF.sin"));
@@ -321,12 +323,12 @@ mod tests {
     }
 
     fn boot_test(fw_path: &str) {
-        tests::init_logger();
+        test_utils::init_logger();
         xml::boot_delivery_in_dir(fw_path, None).with_context(|| format!("Parsing failed in {fw_path}")).unwrap();
     }
 
     fn partition_test(fw_path: &str) {
-        tests::init_logger();
+        test_utils::init_logger();
         // partition.xml doesn't always exist, but is still valid
         if let Err(e) = xml::partition_delivery_in_dir(fw_path, None) && !is_not_found(&e) {
             let r: anyhow::Result<()> = Err(e);
@@ -351,26 +353,27 @@ mod tests {
         };
     }
 
-    add_xml_test!(_1viii, tests::FIRMWARE_1_VIII);
-    add_xml_test!(_10viii, tests::FIRMWARE_10_VIII);
-    add_xml_test!(_1vii, tests::FIRMWARE_1_VII);
-    add_xml_test!(_10vii, tests::FIRMWARE_10_VII);
-    add_xml_test!(_1vi, tests::FIRMWARE_1_VI);
-    add_xml_test!(_10vi, tests::FIRMWARE_10_VI);
-    add_xml_test!(_1v, tests::FIRMWARE_1_V);
-    add_xml_test!(_5v, tests::FIRMWARE_5_V);
-    add_xml_test!(_10v, tests::FIRMWARE_10_V);
-    add_xml_test!(_1, tests::FIRMWARE_1);
-    add_xml_test!(_5, tests::FIRMWARE_5);
-    add_xml_test!(_8_lite, tests::FIRMWARE_8_LITE);
-    add_xml_test!(_10, tests::FIRMWARE_10);
-    add_xml_test!(_ace, tests::FIRMWARE_ACE);
-    add_xml_test!(_xz2_compact, tests::FIRMWARE_XZ2_COMPACT);
+    add_xml_test!(_1viii, FIRMWARE_1_VIII);
+    add_xml_test!(_10viii, FIRMWARE_10_VIII);
+    add_xml_test!(_1vii, FIRMWARE_1_VII);
+    add_xml_test!(_10vii, FIRMWARE_10_VII);
+    add_xml_test!(_1vi, FIRMWARE_1_VI);
+    add_xml_test!(_10vi, FIRMWARE_10_VI);
+    add_xml_test!(_1v, FIRMWARE_1_V);
+    add_xml_test!(_5v, FIRMWARE_5_V);
+    add_xml_test!(_10v, FIRMWARE_10_V);
+    add_xml_test!(_pro, FIRMWARE_PRO);
+    add_xml_test!(_1, FIRMWARE_1);
+    add_xml_test!(_5, FIRMWARE_5);
+    add_xml_test!(_8_lite, FIRMWARE_8_LITE);
+    add_xml_test!(_10, FIRMWARE_10);
+    add_xml_test!(_ace, FIRMWARE_ACE);
+    add_xml_test!(_xz2_compact, FIRMWARE_XZ2_COMPACT);
 
     #[test]
     fn boot_contents() {
         let _1vi = xml::boot_delivery_in_dir(
-            tests::FIRMWARE_1_VI,
+            FIRMWARE_1_VI,
             Some("2B9EB2535D4A1179B294D4D083F68D9D3DDC95164111B84157D8BE0169E35DE5C6F79EA6E1034FE3D7A684F3C5166250")
         ).unwrap();
 
@@ -381,19 +384,4 @@ mod tests {
         assert_eq!(_1vi.boot_config.name, "PDX245_XBootConfig_MiscTA");
         assert_eq!(_1vi.boot_images.iter().map(|sin| sin.prefix.as_str()).collect::<Vec<&str>>(), vec!["bootloader"]);
     }
-    
-    // #[test]
-    // fn all_partition() {
-    //     tests::init_logger();
-    //         // xml::partition_delivery_in_dir(path, None).expect(format!("Parsing failed in {path}").as_str());
-    // }
-    //
-    // #[test]
-    // fn partition() {
-    //     xml::partition_delivery_in_dir("tests/data/H8314_Customized_US_52.1.A.3.137-R7C", None).unwrap();
-    //     xml::partition_delivery_in_dir("tests/data/XQ-CQ72_Customized_HK_64.2.A.2.272", None).unwrap();
-    //     xml::partition_delivery_in_dir("tests/data/XQ-EC72_Customized_HK_69.2.A.4.110", Some(249896960)).unwrap();
-    //     xml::partition_delivery_in_dir("tests/data/XQ-GE44_Customized_JP_73.0.A.2.62", None).unwrap();
-    //     xml::partition_delivery_in_dir("tests/data/XQ-GH44_Customized_JP_74.1.A.2.42", None).unwrap();
-    // }
 }
