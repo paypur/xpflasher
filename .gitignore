@@ -2,7 +2,7 @@ newflasher
 
 .idea/
 target/
-tests/data/*
+tests/data/firmware/*
 
 perf.*
 *.txt

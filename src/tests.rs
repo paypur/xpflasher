@@ -1,21 +1,21 @@
 #[cfg(test)]
 pub mod test_consts {
-    pub const FIRMWARE_1_VIII: &str = "tests/data/XQ-GE44_Customized_JP_73.0.A.2.62";
-    pub const FIRMWARE_10_VIII: &str = "tests/data/XQ-GH44_Customized_JP_74.1.A.2.42";
-    pub const FIRMWARE_1_VII: &str = "tests/data/XQ-FS54_Customized_EU_UK_71.2.A.2.70";
-    pub const FIRMWARE_10_VII: &str = "tests/data/XQ-FE54_Customized_EU_UK_72.2.A.2.58";
-    pub const FIRMWARE_1_VI: &str = "tests/data/XQ-EC72_Customized_HK_69.2.A.4.110";
-    pub const FIRMWARE_10_VI: &str = "tests/data/XQ-ES72_Customized_TW_70.2.A.4.203";
-    pub const FIRMWARE_1_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
-    pub const FIRMWARE_5_V: &str = "tests/data/XQ-DQ62_Customized_US_67.2.A.3.178";
-    pub const FIRMWARE_10_V: &str = "tests/data/XQ-CQ72_Customized_HK_64.2.A.2.272";
-    pub const FIRMWARE_PRO: &str = "tests/data/XQ-AQ52_Customized_EU_58.2.A.10.240-R4C";
-    pub const FIRMWARE_1: &str = "tests/data/J9150_Customized_JP_55.2.A.4.332-R5C";
-    pub const FIRMWARE_5: &str = "tests/data/J9260_Customized_JP_55.2.A.4.332-R4C";
-    pub const FIRMWARE_8_LITE: &str = "tests/data/J3273_MVNO_JP_56.1.A.0.540-R7C";
-    pub const FIRMWARE_10: &str = "tests/data/I4193_Customized_TW_53.1.A.3.105-R4C";
-    pub const FIRMWARE_ACE: &str = "tests/data/J3173_Rakuten_JP_53.0.C.1.479-R23A";
-    pub const FIRMWARE_XZ2_COMPACT: &str = "tests/data/H8314_Customized_US_52.1.A.3.137-R7C";
+    pub const FIRMWARE_1_VIII: &str = "tests/data/firmware/XQ-GE44_Customized_JP_73.0.A.2.62";
+    pub const FIRMWARE_10_VIII: &str = "tests/data/firmware/XQ-GH44_Customized_JP_74.1.A.2.42";
+    pub const FIRMWARE_1_VII: &str = "tests/data/firmware/XQ-FS54_Customized_EU_UK_71.2.A.2.70";
+    pub const FIRMWARE_10_VII: &str = "tests/data/firmware/XQ-FE54_Customized_EU_UK_72.2.A.2.58";
+    pub const FIRMWARE_1_VI: &str = "tests/data/firmware/XQ-EC72_Customized_HK_69.2.A.4.110";
+    pub const FIRMWARE_10_VI: &str = "tests/data/firmware/XQ-ES72_Customized_TW_70.2.A.4.203";
+    pub const FIRMWARE_1_V: &str = "tests/data/firmware/XQ-DQ62_Customized_US_67.2.A.3.178";
+    pub const FIRMWARE_5_V: &str = "tests/data/firmware/XQ-DQ62_Customized_US_67.2.A.3.178";
+    pub const FIRMWARE_10_V: &str = "tests/data/firmware/XQ-CQ72_Customized_HK_64.2.A.2.272";
+    pub const FIRMWARE_PRO: &str = "tests/data/firmware/XQ-AQ52_Customized_EU_58.2.A.10.240-R4C";
+    pub const FIRMWARE_1: &str = "tests/data/firmware/J9150_Customized_JP_55.2.A.4.332-R5C";
+    pub const FIRMWARE_5: &str = "tests/data/firmware/J9260_Customized_JP_55.2.A.4.332-R4C";
+    pub const FIRMWARE_8_LITE: &str = "tests/data/firmware/J3273_MVNO_JP_56.1.A.0.540-R7C";
+    pub const FIRMWARE_10: &str = "tests/data/firmware/I4193_Customized_TW_53.1.A.3.105-R4C";
+    pub const FIRMWARE_ACE: &str = "tests/data/firmware/J3173_Rakuten_JP_53.0.C.1.479-R23A";
+    pub const FIRMWARE_XZ2_COMPACT: &str = "tests/data/firmware/H8314_Customized_US_52.1.A.3.137-R7C";
 }
 
 pub mod test_utils {
@@ -58,7 +58,7 @@ mod tests {
         let slot: Slot = dev.getvar_string("current-slot").unwrap().try_into().unwrap();
 
         let vec = vec![0u8; max_download_size];
-        let sin = Sin::parse("tests/data/H8314_Customized_US_52.1.A.3.137-R7C/system_X-FLASH-ALL-B6B5.sin").unwrap();
+        let sin = Sin::parse("tests/data/firmware/H8314_Customized_US_52.1.A.3.137-R7C/system_X-FLASH-ALL-B6B5.sin").unwrap();
 
         data_rate(&sin, sin.size(), |s| Sin::flash(s, &mut *dev, slot.other()).unwrap());
         data_rate(vec, max_download_size, |b: &Vec<u8>| dev.download(b).unwrap());
