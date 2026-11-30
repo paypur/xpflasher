@@ -3,6 +3,7 @@ use derive_more::{AsRef, Deref, DerefMut};
 use indicatif::{ProgressFinish, ProgressStyle};
 use std::borrow::Cow;
 use std::fmt::{Debug, Display, Formatter};
+use std::str::FromStr;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +46,7 @@ impl Display for Slot {
     }
 }
 
-#[derive(AsRef, Deref, DerefMut, Default, PartialEq)]
+#[derive(AsRef, Deref, DerefMut, PartialEq, Eq)]
 pub struct ByteVec {
     data: Vec<u8>
 }
@@ -61,14 +62,12 @@ impl ByteVec {
 
     pub fn as_decimal(&self) -> Result<u32> {
         let str = str::from_utf8(&self.data)?;
-        let n = u32::from_str_radix(str, 10).with_context(|| format!("String: \"{str}\""))?;
-        Ok(n)
+        u32::from_str(str).with_context(|| format!("String: \"{str}\""))
     }
 
     pub fn as_hexadecimal(&self) -> Result<u32> {
         let str = str::from_utf8(&self.data)?;
-        let n = u32::from_str_radix(str, 16).with_context(|| format!("String: \"{str}\""))?;
-        Ok(n)
+        u32::from_str_radix(str, 16).with_context(|| format!("String: \"{str}\""))
     }
 
     pub fn to_hexadecimal_string(&self) -> String {
@@ -185,14 +184,6 @@ impl ProgressBar {
     pub fn okay(&mut self) {
         self.set_finished_style();
         self.bar.finish_with_message(console::style("✔").green().bright().to_string());
-    }
-
-    pub fn fail(self) {
-        self.bar.abandon();
-    }
-
-    pub fn set_prefix(&mut self, prefix: impl Into<String>) {
-        self.bar.set_prefix(prefix.into());
     }
 
     pub fn step<T, E>(&mut self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {

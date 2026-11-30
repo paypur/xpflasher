@@ -5,17 +5,19 @@ use log::{debug, info};
 use nusb::io::{EndpointRead, EndpointWrite};
 use nusb::transfer::{Bulk, In, Out};
 use nusb::{Device, DeviceInfo, Interface, MaybeFuture, Speed};
+use std::fmt::Display;
 use std::io::{Read, Write};
 use std::time::Duration;
 
+#[derive(PartialEq, Eq, Debug)]
 pub struct Response {
     pub header: Header,
     pub data: ByteVec,
 }
 
 impl Response {
-    fn new(header: Header, data: ByteVec) -> Response {
-        Response { header, data }
+    fn new(header: Header, data: ByteVec) -> Self {
+        Self { header, data }
     }
 
     pub fn expect(self, header: Header, expected_data: ByteVec) -> anyhow::Result<ByteVec> {
@@ -30,25 +32,54 @@ impl Response {
     }
 }
 
+impl Display for Response {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: '{}'", self.header, String::from_utf8_lossy(&self.data))
+    }
+}
+
+impl TryFrom<ByteVec> for Response {
+    type Error = anyhow::Error;
+    fn try_from(mut value: ByteVec) -> Result<Self, Self::Error> {
+        let header = if let Some(prefix) = value.get(0..4) {
+            let array: &[u8; 4] = prefix.try_into()?;
+            Header::from(array)
+        } else {
+            Header::None
+        };
+
+        if header != Header::None {
+            value.drain(0..4);
+        }
+
+        // xperia 10 III XQ-BT41 sends 13 bytes where the last byte is \0
+        if header == Header::Data && value.len() == 9 && value[8] == 0 {
+            value.truncate(8);
+        }
+
+        Ok(Self::new(header, value))
+    }
+}
 
 #[derive(PartialEq, Eq, Debug, derive_more::Display)]
 pub enum Header {
     Fail,
     Okay,
     Data,
-    None,
+    None
 }
 
-impl From<&[u8]> for Header {
-    fn from(value: &[u8]) -> Self {
+impl From<&[u8; 4]> for Header {
+    fn from(value: &[u8; 4]) -> Self {
         match value {
             b"FAIL" => Header::Fail,
             b"OKAY" => Header::Okay,
             b"DATA" => Header::Data,
-            _ => Header::None,
+            _ => Header::None
         }
     }
 }
+
 
 const VID: u16 = 0x0FCE;
 const PID: u16 = 0xB00B;
@@ -99,20 +130,28 @@ impl FastbootDevice {
     }
 
     /* utility commands */
+    #[cfg(test)]
     pub fn print_firmware_history(&mut self) -> anyhow::Result<()> {
         let data = self.command_expect_header("Read-TA:2:2475", Header::Data).context("Failed to read firmware history")?;
         let len = data.as_hexadecimal()?;
 
-        let history = self.read_and_parse()?;
+        let history = self.read_and_parse()?
+            .expect_header(Header::Data)?;
 
-        ensure!(history.data.len() == len as usize);
+        ensure!(history.len() == len as usize);
 
-        println!("{:─<97}", "Firmware History");
-        println!("{}", history.data);
+        // println!("{:─<97}", "Firmware History");
+        println!("{}", history);
 
         ensure!(self.read_and_parse()?.header == Header::Okay);
 
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn reboot(&mut self) -> anyhow::Result<()> {
+        self.command_expect_header("reboot", Header::Okay).context("Failed to reboot!")?;
+        Ok(info!("Rebooting."))
     }
 
     pub fn reboot_system(&mut self) -> anyhow::Result<()> {
@@ -149,20 +188,18 @@ impl FastbootDevice {
         let data = self.command_expect_header(cmd, Header::Data)?;
 
         let mut body = || -> anyhow::Result<ByteVec> {
-            let len = data.as_hexadecimal()?;
+            let len = data.as_hexadecimal()? as usize;
 
             // second read for actual data
-            let bytes = self.read()?;
-            ensure!(len as usize == bytes.len(), "Expected {len} bytes, received {}!", bytes.len());
-            if Header::from(bytes.as_slice()) == Header::Okay {
-                return Ok(bytes.into());
-            }
+            let res = self.read_and_parse()?;
+            ensure!(len == res.data.len(), "Expected {len} bytes, received {}!", res.data.len());
 
             // if not OKAY in second read, should read a 3rd time to acknowledge
-            let res = self.read_and_parse()?;
-            let _ = res.expect_header(Header::Okay)?;
+            if res.header != Header::Okay {
+                self.read_and_parse()?.expect_header(Header::Okay)?;
+            }
 
-            Ok(bytes.into())
+            Ok(res.data)
         };
         body().with_context(|| format!("Fastboot command {cmd} failed!"))
     }
@@ -225,26 +262,14 @@ impl FastbootDevice {
     }
 
     /// Read and parse fastboot header from response
-    pub fn read_and_parse(&mut self) -> anyhow::Result<Response> {
-        let mut vec = self.read()?;
+    fn read_and_parse(&mut self) -> anyhow::Result<Response> {
+        let vec = self.read()?;
         trace_formatted_hex("READ", vec.as_slice());
-
-        if vec.len() < 4 { return Ok(Response::new(Header::None, vec)) }
-
-        let prefix = Header::from(vec.drain(0..4).as_ref());
-        match prefix {
-            Header::Data if vec.len() == 8 || vec.len() == 9 => {
-                // xperia 10 mark 3 XQ-BT41 send 13 bytes where last byte is null termination
-                vec.truncate(8);
-            },
-            _ => ()
-        };
-
-        Ok(Response::new(prefix, vec))
+        Response::try_from(vec)
     }
 
     /// Reads data from device into self.reply
-    pub fn read(&mut self) -> anyhow::Result<ByteVec> {
+    fn read(&mut self) -> anyhow::Result<ByteVec> {
         let mut vec = ByteVec::new();
 
         let mut short_reader = self.reader.until_short_packet();

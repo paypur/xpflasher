@@ -69,6 +69,7 @@ fn run() -> anyhow::Result<()> {
     // let _s1_root = dev.getvar_string("S1-root")?;
     // let _sake_root = dev.getvar_string("Sake-root")?;
 
+    // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
     let sector_count = dev.get_data("Get-ufs-info")
         .and_then(|info| ufs_sector_count(&info))
         .or_else(|_| {

@@ -18,6 +18,7 @@ pub mod test_consts {
     pub const FIRMWARE_XZ2_COMPACT: &str = "tests/data/firmware/H8314_Customized_US_52.1.A.3.137-R7C";
 }
 
+#[cfg(test)]
 pub mod test_utils {
     use crate::fastboot::FastbootDevice;
     use std::sync::{Mutex, OnceLock};

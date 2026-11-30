@@ -1,5 +1,3 @@
-use rayon::iter::{ParallelIterator};
-use rayon::iter::IndexedParallelIterator;
 use crate::fastboot::{FastbootDevice, Header};
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
@@ -10,6 +8,9 @@ use cms::content_info::ContentInfo;
 use cms::signed_data::SignedData;
 use flate2::read::GzDecoder;
 use log::{debug, error, info};
+use rayon::iter::IndexedParallelIterator;
+use rayon::iter::IntoParallelRefIterator;
+use rayon::iter::ParallelIterator;
 use sha2::{Digest, Sha256};
 use std::ffi::CStr;
 use std::fs;
@@ -17,7 +18,6 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use rayon::iter::IntoParallelRefIterator;
 use tar::{Archive, Entry, EntryType};
 
 pub struct Sin {
@@ -76,11 +76,11 @@ impl Sin {
         ensure!(hashes.len() == self.sparse_images.len());
 
         hashes.par_iter()
-            .zip(&self.sparse_images)
-            .try_for_each(|(hash, image)| {
-                ensure!(*hash == Sha256::digest(image), "Sha256 hash mismatch");
-                Ok(())
-            })
+              .zip(&self.sparse_images)
+              .try_for_each(|(hash, image)| {
+                  ensure!(*hash == Sha256::digest(image), "Sha256 hash mismatch");
+                  Ok(())
+              })
     }
 
     pub fn flash(&self, usb: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
@@ -133,7 +133,7 @@ impl Sin {
 
             if is_partition_image {
                 let cmd = prefix.replace("partitionimage_", "Repartition:");
-                usb.command_expect_header(cmd, Header::Okay)?;
+                usb.command_expect_header(cmd, Header::Okay).with_context(|| format!("Failed to repartition {prefix}, chunk {i} of {parts}"))?;
             } else {
                 let flash_cmd = match (has_slot, self.other) {
                     (false, _) => format!("flash:{prefix}"),
@@ -270,8 +270,8 @@ fn filter_entry(entry: &Entry<Box<dyn Read>>) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::sin;
-    use crate::tests::*;
     use crate::tests::test_consts::*;
+    use crate::tests::*;
     use crate::xml::UpdateXml;
     use anyhow::Context;
 
@@ -282,12 +282,12 @@ mod tests {
             .with_context(|| fw_path.to_owned())
             .unwrap();
 
-        let now = std::time::Instant::now();
+        // let now = std::time::Instant::now();
         let sin = sin::parse_dir(fw_path, &update_xml)
             .with_context(|| fw_path.to_owned())
             .unwrap();
-        let elapsed = now.elapsed();
-        println!("Parsing took: {:2.3?}s", elapsed.as_secs_f32());
+        // let elapsed = now.elapsed();
+        // println!("Parsing took: {:2.3?}s", elapsed.as_secs_f32());
 
         // let now = std::time::Instant::now();
         // let _: Vec<_> = sin.into_par_iter().map(Sin::validate).collect();
