@@ -33,7 +33,7 @@ fn run() -> anyhow::Result<()> {
     ensure!(args.len() >= 2, "Missing directory argument");
 
     let cwd = args[1].as_str();
-    std::env::set_current_dir(&cwd).context(cwd.to_owned())?;
+    // std::env::set_current_dir(&cwd).context(cwd.to_owned())?;
 
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);
@@ -99,12 +99,12 @@ fn run() -> anyhow::Result<()> {
     let mut bar = ProgressBar::new(4, "Parsing firmware files");
 
     let update_xml = UpdateXml::from_dir(cwd)?;
-    let mut sins = bar.step(|| sin::parse_dir(cwd, &update_xml))?;
-    let tas = bar.step(|| ta::parse_dir(cwd, &update_xml))?;
+    let mut sins = bar.step(|| sin::load_dir(cwd, &update_xml))?;
+    let tas = bar.step(|| ta::load_dir(cwd, &update_xml))?;
     let boot = bar.step(|| BootConfiguration::from_dir(cwd, Some(&root_key_hash)))?;
     let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
         Ok(p) => {
-            let parts = sin::parse_paths(p, &update_xml)?;
+            let parts = sin::from_paths(p, &update_xml)?;
             info!("Found {} partition sin files", sins.len());
             parts
         },
@@ -115,7 +115,8 @@ fn run() -> anyhow::Result<()> {
         }
         Err(e) => bail!(e)
     };
-    bar.okay();
+
+    bar.ok();
 
     /* validation */
     let mut bar1 = ProgressBar::new((sins.len() + partition.len()) as u64, "Validating firmware files");
@@ -125,7 +126,7 @@ fn run() -> anyhow::Result<()> {
         .chain(partition.par_iter())
         .try_for_each(Sin::validate)?;
 
-    bar1.okay();
+    bar1.ok();
 
     println!("Ready to flash device, press ENTER to continue ...");
     pause();

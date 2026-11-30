@@ -171,7 +171,7 @@ impl BootConfigurationBuilder {
             plf_root_hash: self.plf_root_hash.ok_or_else(|| anyhow!("Missing plf_root_hash"))?,
             hw_config_rev: self.hw_config_rev.ok_or_else(|| anyhow!("Missing hw_config_rev"))?,
             boot_config: TrimArea::from_path(self.boot_config.ok_or_else(|| anyhow!("Missing boot_config"))?)?,
-            boot_images: sin::parse_paths(self.boot_images, &UpdateXml::empty())?,
+            boot_images: sin::from_paths(self.boot_images, &UpdateXml::empty())?,
         })
     }
 }

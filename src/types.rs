@@ -181,10 +181,6 @@ impl ProgressBar {
         self.bar.inc(1)
     }
 
-    pub fn okay(&mut self) {
-        self.set_finished_style();
-        self.bar.finish_with_message(console::style("✔").green().bright().to_string());
-    }
 
     pub fn step<T, E>(&mut self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let value = f()?;
@@ -194,6 +190,11 @@ impl ProgressBar {
 
     pub fn suspend<F: FnOnce() -> R, R>(&self, f: F) -> R {
         self.bar.suspend(f)
+    }
+
+    pub fn ok(&mut self) {
+        self.set_finished_style();
+        self.bar.finish_with_message(console::style("✔").green().bright().to_string());
     }
 
     pub fn clone_inner(&self) -> indicatif::ProgressBar {

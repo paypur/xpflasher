@@ -28,7 +28,7 @@ pub struct Sin {
 }
 
 impl Sin {
-    pub fn parse(path: impl AsRef<Path>) -> anyhow::Result<Self> {
+    pub fn from_path(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = path.as_ref();
 
         let mut prefix = None;
@@ -146,7 +146,7 @@ impl Sin {
             progress.inc();
         }
 
-        Ok(progress.okay())
+        Ok(progress.ok())
     }
 
     /// Attempts to write cms to device
@@ -214,14 +214,14 @@ impl Sin {
     }
 }
 
-pub fn parse_dir(dir: impl AsRef<Path>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
+pub fn load_dir(dir: impl AsRef<Path>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
     let dir = fs::read_dir(&dir).with_context(|| format!("{}", dir.as_ref().display()))?;
-    let sins = parse_paths(dir.filter_map(is_sin_file), update_xml)?;
+    let sins = from_paths(dir.filter_map(is_sin_file), update_xml)?;
     info!("Found {} .sin files", sins.len());
     Ok(sins)
 }
 
-pub fn parse_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
+pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
     let mut sins = vec!();
 
     for path in paths {
@@ -231,7 +231,7 @@ pub fn parse_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &Update
         if update_xml.no_erase(str) {
             info!("Skipping {}", path.display());
         } else {
-            sins.push(Sin::parse(path)?)
+            sins.push(Sin::from_path(path)?)
         }
     }
 
@@ -283,7 +283,7 @@ mod tests {
             .unwrap();
 
         // let now = std::time::Instant::now();
-        let sin = sin::parse_dir(fw_path, &update_xml)
+        let sin = sin::load_dir(fw_path, &update_xml)
             .with_context(|| fw_path.to_owned())
             .unwrap();
         // let elapsed = now.elapsed();
