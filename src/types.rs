@@ -196,6 +196,10 @@ impl ProgressBar {
         self.bar.suspend(f)
     }
 
+    pub fn clone_inner(&self) -> indicatif::ProgressBar {
+        self.bar.clone()
+    }
+
     fn set_finished_style(&mut self) {
         self.bar.set_style(self.bar.style().template(" {msg} {prefix:<40} {elapsed:>3.yellow}").unwrap());
     }

@@ -5,10 +5,11 @@ use crate::types::{ProgressBar, Slot};
 use crate::utils::{emmc_sector_count, is_not_found, speed_as_data_rate, ufs_sector_count};
 use crate::xml::{BootConfiguration, UpdateXml};
 use anyhow::{Context, bail, ensure};
+use indicatif::ParallelProgressIterator;
 use log::{debug, warn};
 use nusb::Speed;
-use std::backtrace::BacktraceStatus;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use std::backtrace::BacktraceStatus;
 
 mod tests;
 mod types;
@@ -51,7 +52,7 @@ fn run() -> anyhow::Result<()> {
 
     // let _version = dev.getvar_string("version")?;
     // let _version_bootloader = dev.getvar_string("version-bootloader")?;
-    
+
     let version_baseband = dev.getvar_string("version-baseband")?;
     println!("↳ version-baseband: {}", version_baseband);
 
@@ -114,9 +115,14 @@ fn run() -> anyhow::Result<()> {
     bar.okay();
 
     /* validation */
+    let mut bar1 = ProgressBar::new((sins.len() + partition.len()) as u64, "Validating firmware files");
+
     sins.par_iter()
+        .progress_with(bar1.clone_inner())
         .chain(partition.par_iter())
         .try_for_each(Sin::validate)?;
+
+    bar1.okay();
 
     println!("Ready to flash device, press ENTER to continue ...");
     pause();
