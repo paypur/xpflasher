@@ -6,18 +6,20 @@ use crate::utils::{emmc_sector_count, is_not_found, speed_as_data_rate, ufs_sect
 use crate::xml::{BootConfiguration, UpdateXml};
 use anyhow::{Context, bail, ensure};
 use indicatif::ParallelProgressIterator;
-use log::{debug, warn};
+use log::{debug, info, warn};
 use nusb::Speed;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use std::backtrace::BacktraceStatus;
 
-mod tests;
 mod types;
 mod utils;
 mod sin;
 mod xml;
 mod ta;
 mod fastboot;
+
+#[cfg(test)]
+mod tests;
 
 fn run() -> anyhow::Result<()> {
     env_logger::builder()
@@ -96,21 +98,22 @@ fn run() -> anyhow::Result<()> {
     /* parsing */
     let mut bar = ProgressBar::new(4, "Parsing firmware files");
 
-    let update_xml = UpdateXml::from_dir(".")?;
-    let mut sins = bar.step(|| sin::parse_dir(".", &update_xml))?;
-    let tas = bar.step(|| ta::parse_dir(".", &update_xml))?;
-    let boot = bar.step(|| xml::boot_delivery(Some(&root_key_hash)))?;
-    let partition = match bar.step(|| xml::partition_delivery(Some(partition_size))) {
-        Ok(p) => p,
-        Err(e) => {
-            if !is_not_found(&e) {
-                bail!(e);
-            }
-            // partition has to be in the sins vec then
+    let update_xml = UpdateXml::from_dir(cwd)?;
+    let mut sins = bar.step(|| sin::parse_dir(cwd, &update_xml))?;
+    let tas = bar.step(|| ta::parse_dir(cwd, &update_xml))?;
+    let boot = bar.step(|| BootConfiguration::from_dir(cwd, Some(&root_key_hash)))?;
+    let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
+        Ok(p) => {
+            let parts = sin::parse_paths(p, &update_xml)?;
+            info!("Found {} partition sin files", sins.len());
+            parts
+        },
+        Err(e) if is_not_found(&e) => {
             let part: Vec<Sin> = sins.extract_if(.., |s| s.prefix.starts_with("partitionimage_")).collect();
             ensure!(!part.is_empty(), "Failed to find partition/partition.xml and failed to find partition images in firmware directory! Specified directory {cwd} is likely missing files!");
             part
         }
+        Err(e) => bail!(e)
     };
     bar.okay();
 
