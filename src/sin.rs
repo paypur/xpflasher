@@ -66,6 +66,8 @@ impl Sin {
 
     /// Only validates the sha256 hash of each sparse chunk, but does not validate the chain of trust
     pub fn validate(&self) -> anyhow::Result<()> {
+        debug!("Validating {}", self.prefix);
+
         let content_info = ContentInfo::from_der(self.cms.deref())?;
         let signed_data = content_info.content.decode_as::<SignedData>()?;
         let any = signed_data.encap_content_info.econtent.context("Missing encapsulated content (sha256 hashes) from cms!")?;

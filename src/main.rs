@@ -8,7 +8,7 @@ use anyhow::{Context, bail, ensure};
 use indicatif::ParallelProgressIterator;
 use log::{debug, info, warn};
 use nusb::Speed;
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use std::backtrace::BacktraceStatus;
 use std::path::PathBuf;
 
@@ -120,12 +120,14 @@ fn run() -> anyhow::Result<()> {
     bar.ok();
 
     /* validation */
-    let mut bar1 = ProgressBar::new((sins.len() + partition.len()) as u64, "Validating firmware files");
+    let chained_sins = sins.par_iter()
+                           .chain(partition.par_iter())
+                           .chain(boot.boot_images.par_iter());
 
-    sins.par_iter()
-        .progress_with(bar1.clone_inner())
-        .chain(partition.par_iter())
-        .try_for_each(Sin::validate)?;
+    let mut bar1 = ProgressBar::new(chained_sins.len() as u64, "Validating firmware files");
+
+    chained_sins.progress_with(bar1.clone_inner())
+                .try_for_each(Sin::validate)?;
 
     bar1.ok();
 
