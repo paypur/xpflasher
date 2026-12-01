@@ -1,5 +1,5 @@
 newflasher
-
+.cargo/
 .idea/
 target/
 tests/data/firmware/*
