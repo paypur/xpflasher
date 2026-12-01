@@ -1,2 +1,5 @@
 [target.x86_64-apple-darwin]
 linker = "x86_64-apple-darwin27.2-clang"
+
+[target.aarch64-apple-darwin]
+linker = "aarch64-apple-darwin27.2-clang"
