@@ -124,7 +124,7 @@ fn main() -> anyhow::Result<()> {
     let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
         Ok(p) => {
             let parts = sin::from_paths(p, &update_xml)?;
-            info!("Found {} partition sin files", sins.len());
+            info!("Found {} partition sin files", parts.len());
             parts
         },
         Err(e) if is_not_found(&e) => {
