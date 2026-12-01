@@ -223,11 +223,11 @@ impl FastbootDevice {
     }
 
     pub fn command_expect(&mut self, cmd: impl AsRef<str>, header: Header, data: ByteVec) -> anyhow::Result<ByteVec> {
-        self.command(cmd)?.expect(header, data)
+        self.command(&cmd)?.expect(header, data).with_context(|| format!("Fastboot command {} failed!", cmd.as_ref()))
     }
 
     pub fn command_expect_header(&mut self, cmd: impl AsRef<str>, expected: Header) -> anyhow::Result<ByteVec> {
-        self.command(cmd)?.expect_header(expected)
+        self.command(&cmd)?.expect_header(expected).with_context(|| format!("Fastboot command {} failed!", cmd.as_ref()))
     }
 
     /// Attempts to write a buffer to device
