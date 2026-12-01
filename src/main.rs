@@ -4,11 +4,10 @@ use crate::ta::TrimArea;
 use crate::types::{ProgressBar, Slot};
 use crate::utils::{emmc_sector_count, is_not_found, speed_as_data_rate, ufs_sector_count};
 use crate::xml::{BootConfiguration, UpdateXml};
-use anyhow::{Context, bail, ensure};
+use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
-use std::backtrace::BacktraceStatus;
 use std::path::PathBuf;
 
 mod types;
@@ -21,7 +20,7 @@ mod fastboot;
 #[cfg(test)]
 mod tests;
 
-fn run() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     env_logger::builder()
         .format_timestamp(None)
         // .format(|buf, record| writeln!(buf, "{}", record.args()))
@@ -30,7 +29,27 @@ fn run() -> anyhow::Result<()> {
     println!("{} v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 
     let args: Vec<String> = std::env::args().collect();
-    ensure!(args.len() >= 2, "Missing directory argument");
+
+    if args.len() < 2 {
+        let e = anyhow!("Missing directory argument");
+        return if cfg!(target_os = "windows") {
+            use std::backtrace::BacktraceStatus;
+            use std::io::Write;
+
+            eprintln!("\nError: {e:#}");
+
+            if e.backtrace().status() == BacktraceStatus::Captured {
+                eprintln!("{}", e.backtrace());
+            }
+
+            print!("Press Enter to exit ...");
+            let _ = std::io::stdout().flush();
+            pause();
+            Ok(())
+        } else {
+            Err(e)
+        }
+    }
 
     let cwd = args[1].as_str();
     // std::env::set_current_dir(&cwd).context(cwd.to_owned())?;
@@ -164,24 +183,6 @@ fn run() -> anyhow::Result<()> {
             dev.sync()?;
             bail!("{}", e)
         }
-    }
-}
-
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("\n{}: {:#}", console::style("error").red().bold(), e);
-        if e.backtrace().status() == BacktraceStatus::Captured {
-            eprintln!("{}", e.backtrace());
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::io::Write;
-
-        print!("Press Enter to exit ...");
-        let _ = std::io::stdout().flush();
-        pause();
     }
 }
 
