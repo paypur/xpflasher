@@ -10,6 +10,7 @@ use log::{debug, info, warn};
 use nusb::Speed;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use std::backtrace::BacktraceStatus;
+use std::path::PathBuf;
 
 mod types;
 mod utils;
@@ -44,7 +45,7 @@ fn run() -> anyhow::Result<()> {
     println!("↳ product: {}", product);
 
     // basic checks that these files are for the correct device
-    if !std::env::current_dir()?
+    if !PathBuf::from(cwd)
         .file_name()
         .unwrap()
         .to_string_lossy()
