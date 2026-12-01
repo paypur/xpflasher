@@ -5,7 +5,6 @@ use crate::types::{ProgressBar, Slot};
 use crate::utils::{emmc_sector_count, is_not_found, speed_as_data_rate, ufs_sector_count};
 use crate::xml::{BootConfiguration, UpdateXml};
 use anyhow::{Context, bail, ensure};
-use indicatif::ParallelProgressIterator;
 use log::{debug, info, warn};
 use nusb::Speed;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
@@ -124,12 +123,15 @@ fn run() -> anyhow::Result<()> {
                            .chain(partition.par_iter())
                            .chain(boot.boot_images.par_iter());
 
-    let mut bar1 = ProgressBar::new(chained_sins.len() as u64, "Validating firmware files");
+    let mut bar = ProgressBar::new(chained_sins.len() as u64, "Validating firmware files");
+    let bar1 = bar.clone();
 
-    chained_sins.progress_with(bar1.clone_inner())
-                .try_for_each(Sin::validate)?;
+    chained_sins.try_for_each(|s: &Sin| {
+        s.validate()?;
+        Ok::<(), anyhow::Error>(bar1.inc())
+    })?;
 
-    bar1.ok();
+    bar.ok();
 
     println!("Ready to flash device, press ENTER to continue ...");
     pause();

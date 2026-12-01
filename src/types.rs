@@ -155,6 +155,7 @@ impl<T> PartialEq<T> for ByteVec
 
 const PREFIX_LEN: usize = 40;
 
+#[derive(Clone)]
 pub struct ProgressBar {
     bar: indicatif::ProgressBar,
 }
@@ -177,7 +178,7 @@ impl ProgressBar {
         Self { bar }
     }
 
-    pub fn inc(&mut self) {
+    pub fn inc(&self) {
         self.bar.inc(1)
     }
 
@@ -195,10 +196,6 @@ impl ProgressBar {
     pub fn ok(&mut self) {
         self.set_finished_style();
         self.bar.finish_with_message(console::style("✔").green().bright().to_string());
-    }
-
-    pub fn clone_inner(&self) -> indicatif::ProgressBar {
-        self.bar.clone()
     }
 
     fn set_finished_style(&mut self) {
