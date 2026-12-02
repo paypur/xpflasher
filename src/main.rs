@@ -8,7 +8,7 @@ use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
-use std::path::PathBuf;
+use std::fs;
 
 mod types;
 mod utils;
@@ -63,9 +63,9 @@ fn main() -> anyhow::Result<()> {
     println!("↳ product: {}", product);
 
     // basic checks that these files are for the correct device
-    if !PathBuf::from(cwd)
+    if !fs::canonicalize(cwd)?
         .file_name()
-        .unwrap()
+        .context("Specified directory is invalid!")?
         .to_string_lossy()
         .contains(product.as_str()) {
         bail!("Specified directory is probably not for this device!");
