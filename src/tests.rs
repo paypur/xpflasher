@@ -7,7 +7,7 @@ pub mod test_consts {
     pub const FIRMWARE_1_VI: &str = "tests/data/firmware/XQ-EC72_Customized_HK_69.2.A.4.110";
     pub const FIRMWARE_10_VI: &str = "tests/data/firmware/XQ-ES72_Customized_TW_70.2.A.4.203";
     pub const FIRMWARE_1_V: &str = "tests/data/firmware/XQ-DQ62_Customized_US_67.2.A.3.178";
-    pub const FIRMWARE_5_V: &str = "tests/data/firmware/XQ-DQ62_Customized_US_67.2.A.3.178";
+    pub const FIRMWARE_5_V: &str = "tests/data/firmware/XQ-DE72_Customized_HK_67.2.A.3.194";
     pub const FIRMWARE_10_V: &str = "tests/data/firmware/XQ-CQ72_Customized_HK_64.2.A.2.272";
     pub const FIRMWARE_PRO: &str = "tests/data/firmware/XQ-AQ52_Customized_EU_58.2.A.10.240-R4C";
     pub const FIRMWARE_1: &str = "tests/data/firmware/J9150_Customized_JP_55.2.A.4.332-R5C";
