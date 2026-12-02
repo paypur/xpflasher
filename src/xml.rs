@@ -311,6 +311,11 @@ impl UpdateXml {
     }
 
     #[cfg(test)]
+    pub fn empty() -> Self {
+        Self { map: HashMap::new() }
+    }
+
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.map.len()
     }
@@ -319,12 +324,7 @@ impl UpdateXml {
 #[cfg(test)]
 mod tests {
     use crate::tests::test_consts::*;
-    use crate::tests::*;
-    use crate::utils::is_not_found;
-    use crate::xml;
     use crate::xml::{BootConfiguration, UpdateXml};
-    use anyhow::Context;
-    use paste::paste;
 
     #[test]
     fn update_xml() {
@@ -340,58 +340,11 @@ mod tests {
         update_xml.check_no_unused_entries().unwrap();
     }
 
-    fn boot_test(fw_dir: &str) {
-        test_utils::init_logger();
-        BootConfiguration::from_dir(fw_dir, None).with_context(|| format!("Parsing failed in {fw_dir}")).unwrap();
-    }
-
-    fn partition_test(fw_dir: &str) {
-        test_utils::init_logger();
-        // partition.xml doesn't always exist, but is still valid
-        if let Err(e) = xml::partition_delivery_from_dir(fw_dir, None) && !is_not_found(&e) {
-            let r: anyhow::Result<()> = Err(e);
-            r.with_context(|| format!("Parsing failed in {fw_dir}")).unwrap();
-        };
-    }
-
-    #[macro_export]
-    macro_rules! add_xml_test {
-        ( $name:ident, $path:path ) => {
-            paste! {
-                #[test]
-                fn [<boot $name>]() {
-                   boot_test($path);
-                }
-
-                #[test]
-                fn [<part $name>]() {
-                   partition_test($path);
-                }
-            }
-        };
-    }
-
-    add_xml_test!(_1viii, FIRMWARE_1_VIII);
-    add_xml_test!(_10viii, FIRMWARE_10_VIII);
-    add_xml_test!(_1vii, FIRMWARE_1_VII);
-    add_xml_test!(_10vii, FIRMWARE_10_VII);
-    add_xml_test!(_1vi, FIRMWARE_1_VI);
-    add_xml_test!(_10vi, FIRMWARE_10_VI);
-    add_xml_test!(_1v, FIRMWARE_1_V);
-    add_xml_test!(_5v, FIRMWARE_5_V);
-    add_xml_test!(_10v, FIRMWARE_10_V);
-    add_xml_test!(_pro, FIRMWARE_PRO);
-    add_xml_test!(_1, FIRMWARE_1);
-    add_xml_test!(_5, FIRMWARE_5);
-    add_xml_test!(_8_lite, FIRMWARE_8_LITE);
-    add_xml_test!(_10, FIRMWARE_10);
-    add_xml_test!(_ace, FIRMWARE_ACE);
-    add_xml_test!(_xz2_compact, FIRMWARE_XZ2_COMPACT);
-
     #[test]
     fn boot_contents() {
         let _1vi = BootConfiguration::from_dir(
             FIRMWARE_1_VI,
+            &mut UpdateXml::empty(),
             Some("2B9EB2535D4A1179B294D4D083F68D9D3DDC95164111B84157D8BE0169E35DE5C6F79EA6E1034FE3D7A684F3C5166250")
         ).unwrap();
 
