@@ -162,6 +162,10 @@ pub struct ProgressBar {
 
 impl ProgressBar {
     pub fn new(parts: u64, text: impl Into<String>) -> Self {
+        if cfg!(test) {
+            return Self::hidden();
+        }
+
         // spinner is just a space after finishing
         let template = format!(" {{spinner}} {{prefix:<{PREFIX_LEN}}} {{elapsed:>3.yellow}} [{{bar:30.cyan/blue}}] {{percent:>2}}%");
 
@@ -176,6 +180,10 @@ impl ProgressBar {
         bar.enable_steady_tick(Duration::from_millis(100));
 
         Self { bar }
+    }
+
+    pub fn hidden() -> ProgressBar {
+        Self { bar: indicatif::ProgressBar::hidden() }
     }
 
     pub fn inc(&self) {

@@ -1,21 +1,19 @@
 use crate::fastboot::FastbootDevice;
-use crate::sin::Sin;
-use crate::ta::TrimArea;
-use crate::types::{ProgressBar, Slot};
-use crate::utils::{emmc_sector_count, is_not_found, speed_as_data_rate, ufs_sector_count};
-use crate::xml::{BootConfiguration, UpdateXml};
+use crate::firmware::Firmware;
+use crate::types::{Slot};
+use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
-use log::{debug, info, warn};
+use log::{debug, warn};
 use nusb::Speed;
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use std::fs;
 
+mod fastboot;
+mod firmware;
+mod sin;
+mod ta;
 mod types;
 mod utils;
-mod sin;
 mod xml;
-mod ta;
-mod fastboot;
 
 #[cfg(test)]
 mod tests;
@@ -93,11 +91,11 @@ fn main() -> anyhow::Result<()> {
 
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
     let sector_count = dev.get_data("Get-ufs-info")
-        .and_then(|info| ufs_sector_count(&info))
-        .or_else(|_| {
-            dev.get_data("Get-emmc-info")
-                .and_then(|info| emmc_sector_count(&info))
-        })?;
+                          .and_then(|info| ufs_sector_count(&info))
+                          .or_else(|_| {
+                              dev.get_data("Get-emmc-info")
+                                 .and_then(|info| emmc_sector_count(&info))
+                          })?;
 
     let partition_size = sector_count * sector_size as u64 / 1024;
     debug!("Partition size: {partition_size} KiB");
@@ -106,84 +104,24 @@ fn main() -> anyhow::Result<()> {
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 
-    let current_slot: Slot = dev.getvar_string("current-slot")?.try_into()?;
-    let other_slot = current_slot.other();
+    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
 
     match dev.getvar_u32("Battery") {
         Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
         Err(e) => warn!("{e}"),
     }
 
-    /* parsing */
-    let mut bar = ProgressBar::new(4, "Parsing firmware files");
-
-    let mut update_xml = UpdateXml::from_dir(cwd)?;
-    let mut sins = bar.step(|| sin::load_dir(cwd, &mut update_xml))?;
-    let tas = bar.step(|| ta::load_dir(cwd, &mut update_xml))?;
-    let boot = bar.step(|| BootConfiguration::from_dir(cwd, &mut update_xml, Some(&root_key_hash)))?;
-    let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
-        Ok(p) => {
-            let parts = sin::from_paths(p, &mut update_xml)?;
-            info!("Found {} partition sin files", parts.len());
-            parts
-        },
-        Err(e) if is_not_found(&e) => {
-            let part: Vec<Sin> = sins.extract_if(.., |s| s.prefix.starts_with("partitionimage_")).collect();
-            ensure!(!part.is_empty(), "Failed to find partition/partition.xml and failed to find partition images in firmware directory! Specified directory {cwd} is likely missing files!");
-            part
-        }
-        Err(e) => bail!(e)
-    };
-
-    bar.ok();
-
-    /* validation */
-    let chained_sins = sins.par_iter()
-                           .chain(partition.par_iter())
-                           .chain(boot.boot_images.par_iter());
-
-    let mut bar = ProgressBar::new(chained_sins.len() as u64, "Validating firmware files");
-    let bar1 = bar.clone();
-
-    chained_sins.try_for_each(|s: &Sin| {
-        s.validate()?;
-        Ok::<(), anyhow::Error>(bar1.inc())
-    })?;
-
-    bar.ok();
+    /* parsing and validation */
+    let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
 
     println!("Ready to flash device, press ENTER to continue ...");
     pause();
 
-    /* begin flashing */
-    match (|| -> anyhow::Result<()> {
-        dev.enter_flash_mode()?;
-        // partition just has to be first on 1VI, otherwise cause a bootloop
-        flash_partitions(&mut dev, partition, other_slot)?;
-        flash_sins(&mut dev, sins, other_slot)?;
-        flash_trim_areas(&mut dev, tas)?;
-        flash_boot(&mut dev, boot, other_slot)?;
-        Ok(())
-    })() {
-        Ok(_) => {
-            dev.exit_flash_mode()?;
-            dev.sync()?;
+    /* flashing */
+    firmware.flash(&mut dev, other_slot)?;
 
-            println!("\n\nFlashing complete");
-
-            dev.set_active_slot(other_slot)?;
-            // dev.print_firmware_history()?;
-            dev.reboot_system().context("It is safe to restart the device manually")
-        },
-        Err(e) if is_connection_aborted(&e) => {
-            bail!("{}", e.context("Device disconnected! Check the USB connection and try again."))
-        },
-        Err(e) => {
-            dev.exit_flash_mode()?;
-            dev.sync()?;
-            bail!("{}", e)
-        }
-    }
+    // dev.print_firmware_history()?;
+    dev.reboot_system().context("It is safe to restart the device manually")
 }
 
 fn pause() {
@@ -203,56 +141,4 @@ fn check_usb_speed(dev: &FastbootDevice) {
     } else {
         warn!("Device is connected, however its USB connection speed can not be read!");
     }
-}
-
-fn flash_sins(dev: &mut FastbootDevice, sins: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
-    println!("{}", console::style("Flashing *.sin").bold().italic().magenta());
-
-    // can flash some sin files and still boot
-    for sin in sins {
-        sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?
-    };
-
-    Ok(())
-}
-
-fn flash_trim_areas(dev: &mut FastbootDevice, tas: Vec<TrimArea>) -> anyhow::Result<()> {
-    println!("{}", console::style("Flashing *.ta").bold().italic().magenta());
-
-    // can flash only one ta at a time and still boot
-    for ta in tas {
-        ta.flash(dev).with_context(|| format!("Failed to flash {}", ta.name))?;
-    }
-
-    Ok(())
-}
-
-fn flash_boot(dev: &mut FastbootDevice, boot: BootConfiguration, slot: Slot) -> anyhow::Result<()> {
-    println!("{}", console::style("Flashing ./boot/").bold().italic().magenta());
-
-    boot.boot_config.flash(dev)?;
-
-    // seems to be just one file
-    for sin in &boot.boot_images {
-        sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?;
-    }
-
-    Ok(())
-}
-
-fn flash_partitions(dev: &mut FastbootDevice, partition: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
-    println!("{}", console::style("Flashing ./partition/").bold().italic().magenta());
-
-    // failing here causes "your device is corrupted and cannot be trusted" error to appear on boot
-    for sin in partition {
-        sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?;
-    }
-
-    Ok(())
-}
-
-fn is_connection_aborted(error: &anyhow::Error) -> bool {
-    error.chain()
-         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
-         .any(|io_error| io_error.kind() == std::io::ErrorKind::ConnectionAborted)
 }
