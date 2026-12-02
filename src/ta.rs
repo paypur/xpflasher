@@ -112,7 +112,7 @@ impl TrimArea {
     }
 }
 
-pub fn load_dir(dir: impl AsRef<Path>, update_xml: &UpdateXml) -> anyhow::Result<Vec<TrimArea>> {
+pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Result<Vec<TrimArea>> {
     let mut tas = vec!();
 
     for path in fs::read_dir(dir)?.filter_map(is_ta_file) {
@@ -171,11 +171,11 @@ mod tests {
     fn ta_test(fw_path: &str) {
         test_utils::init_logger();
 
-        let update_xml = UpdateXml::from_dir(fw_path)
+        let mut update_xml = UpdateXml::from_dir(fw_path)
             .with_context(|| fw_path.to_owned())
             .unwrap();
 
-        load_dir(fw_path, &update_xml)
+        load_dir(fw_path, &mut update_xml)
             .with_context(|| fw_path.to_owned())
             .unwrap();
     }

@@ -216,14 +216,14 @@ impl Sin {
     }
 }
 
-pub fn load_dir(dir: impl AsRef<Path>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
+pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Result<Vec<Sin>> {
     let dir = fs::read_dir(&dir).with_context(|| format!("{}", dir.as_ref().display()))?;
     let sins = from_paths(dir.filter_map(is_sin_file), update_xml)?;
     info!("Found {} .sin files", sins.len());
     Ok(sins)
 }
 
-pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &UpdateXml) -> anyhow::Result<Vec<Sin>> {
+pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &mut UpdateXml) -> anyhow::Result<Vec<Sin>> {
     let mut sins = vec!();
 
     for path in paths {
@@ -280,12 +280,12 @@ mod tests {
     fn sin_test(fw_path: &str) {
         test_utils::init_logger();
 
-        let update_xml = UpdateXml::from_dir(fw_path)
+        let mut update_xml = UpdateXml::from_dir(fw_path)
             .with_context(|| fw_path.to_owned())
             .unwrap();
 
         // let now = std::time::Instant::now();
-        let sin = sin::load_dir(fw_path, &update_xml)
+        let sin = sin::load_dir(fw_path, &mut update_xml)
             .with_context(|| fw_path.to_owned())
             .unwrap();
         // let elapsed = now.elapsed();

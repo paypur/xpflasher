@@ -4,7 +4,7 @@ use crate::ta::TrimArea;
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{info, trace};
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::{HashMap};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -171,7 +171,7 @@ impl BootConfigurationBuilder {
             plf_root_hash: self.plf_root_hash.ok_or_else(|| anyhow!("Missing plf_root_hash"))?,
             hw_config_rev: self.hw_config_rev.ok_or_else(|| anyhow!("Missing hw_config_rev"))?,
             boot_config: TrimArea::from_path(self.boot_config.ok_or_else(|| anyhow!("Missing boot_config"))?)?,
-            boot_images: sin::from_paths(self.boot_images, &UpdateXml::empty())?,
+            boot_images: sin::from_paths(self.boot_images, &mut UpdateXml::empty())?,
         })
     }
 }
@@ -247,50 +247,76 @@ fn attribute_value(attributes: &[OwnedAttribute], name: &str) -> Option<String> 
               .map(|attribute| attribute.value.clone())
 }
 
+const NOERASE: &str = "NOERASE";
+const FACTORY_ONLY: &str = "FACTORY_ONLY";
+
 #[derive(Debug)]
 pub struct UpdateXml {
-    set: HashSet<String>
+    map: HashMap<String, u32>
 }
 
 impl UpdateXml {
-    pub fn empty() -> UpdateXml {
-        UpdateXml { set: HashSet::new() }
+    pub fn empty() -> Self {
+        Self { map: HashMap::new() }
     }
 
     pub fn from_dir(dir: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = dir.as_ref().join("update.xml");
         let file = File::open(&path).with_context(|| format!("Failed to open {}", path.display()))?;
-        let reader = BufReader::new(file);
-        let events = EventReader::new(reader);
+        let events = EventReader::new(BufReader::new(file));
 
         let mut element_stack = Vec::<String>::new();
-        let mut set = HashSet::new();
+        let mut map = HashMap::new();
 
         for e in events {
             match e? {
-                XmlEvent::StartElement { name, .. } => element_stack.push(name.local_name),
+                XmlEvent::StartElement { name, .. } => {
+                    if let Some(last) = element_stack.last() && (last == NOERASE || last == FACTORY_ONLY) {
+                        bail!("Unexpected element <{name}> nested in <{last}>");
+                    }
+                    element_stack.push(name.local_name);
+                }
                 XmlEvent::EndElement { name } => pop_element(&mut element_stack, &name.local_name)?,
                 XmlEvent::Characters(string) => {
-                    if let Some(last) = element_stack.last() && (last == "NOERASE" || last == "FACTORY_ONLY") {
-                        set.insert(string);
+                    if let Some(last) = element_stack.last() && (last == NOERASE || last == FACTORY_ONLY) {
+                        map.insert(string, 0);
                     }
                 },
                 _ => ()
             }
         }
 
-        Ok(Self { set })
+        Ok(Self { map })
     }
 
     /// Returns true for files that should not be flashed to keep user data
-    /// unfortunately this won't catch files that have been renamed
-    pub fn no_erase(&self, file: &str) -> bool {
-        self.set.contains(file)
+    /// and tracks if a file has been used
+    /// Unfortunately this won't catch files that have been renamed
+    pub fn no_erase(&mut self, file: &str) -> bool {
+        if let Some(count) = self.map.get_mut(file) {
+            *count += 1;
+            return true;
+        }
+        false
+    }
+
+    pub fn check_no_unused_entries(&self) -> anyhow::Result<()> {
+        let unused = self.map.iter()
+            .filter_map(|(file, count)| {
+                if *count == 0 {
+                    Some(file.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        ensure!(unused.is_empty(), "Unused entries in update.xml: {unused:?}");
+        Ok(())
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.set.len()
+        self.map.len()
     }
 }
 
@@ -306,7 +332,7 @@ mod tests {
 
     #[test]
     fn update_xml() {
-        let update_xml = UpdateXml::from_dir(FIRMWARE_1_VI).unwrap();
+        let mut update_xml = UpdateXml::from_dir(FIRMWARE_1_VI).unwrap();
 
         assert!(update_xml.no_erase("userdata_X-FLASH-ALL-88DF.sin"));
         assert!(update_xml.no_erase("metadata_X-FLASH-ALL-88DF.sin"));
@@ -315,7 +341,7 @@ mod tests {
         assert!(update_xml.no_erase("reset-retail-demo-active-sts.ta"));
         assert!(update_xml.no_erase("persist_X-FLASH-ALL-88DF.sin"));
 
-        assert_eq!(update_xml.len(), 6);
+        update_xml.check_no_unused_entries().unwrap();
     }
 
     fn boot_test(fw_dir: &str) {

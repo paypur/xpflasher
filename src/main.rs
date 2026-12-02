@@ -117,13 +117,13 @@ fn main() -> anyhow::Result<()> {
     /* parsing */
     let mut bar = ProgressBar::new(4, "Parsing firmware files");
 
-    let update_xml = UpdateXml::from_dir(cwd)?;
-    let mut sins = bar.step(|| sin::load_dir(cwd, &update_xml))?;
-    let tas = bar.step(|| ta::load_dir(cwd, &update_xml))?;
+    let mut update_xml = UpdateXml::from_dir(cwd)?;
+    let mut sins = bar.step(|| sin::load_dir(cwd, &mut update_xml))?;
+    let tas = bar.step(|| ta::load_dir(cwd, &mut update_xml))?;
     let boot = bar.step(|| BootConfiguration::from_dir(cwd, Some(&root_key_hash)))?;
     let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
         Ok(p) => {
-            let parts = sin::from_paths(p, &update_xml)?;
+            let parts = sin::from_paths(p, &mut update_xml)?;
             info!("Found {} partition sin files", parts.len());
             parts
         },
