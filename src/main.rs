@@ -120,7 +120,7 @@ fn main() -> anyhow::Result<()> {
     let mut update_xml = UpdateXml::from_dir(cwd)?;
     let mut sins = bar.step(|| sin::load_dir(cwd, &mut update_xml))?;
     let tas = bar.step(|| ta::load_dir(cwd, &mut update_xml))?;
-    let boot = bar.step(|| BootConfiguration::from_dir(cwd, Some(&root_key_hash)))?;
+    let boot = bar.step(|| BootConfiguration::from_dir(cwd, &mut update_xml, Some(&root_key_hash)))?;
     let partition = match bar.step(|| xml::partition_delivery_from_dir(cwd, Some(partition_size))) {
         Ok(p) => {
             let parts = sin::from_paths(p, &mut update_xml)?;

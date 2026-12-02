@@ -56,7 +56,7 @@ struct BootConfigurationBuilder {
 }
 
 impl BootConfiguration {
-    pub fn from_dir(dir: impl AsRef<Path>, root_key_hash: Option<&str>) -> anyhow::Result<BootConfiguration> {
+    pub fn from_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml, root_key_hash: Option<&str>) -> anyhow::Result<BootConfiguration> {
         let boot_dir = dir.as_ref().join("boot");
         let boot_delivery_file = File::open(boot_dir.join("boot_delivery.xml")).context("Failed to open boot_delivery.xml")?;
         let reader = ParserConfig::default().create_reader(BufReader::new(boot_delivery_file));
@@ -147,7 +147,7 @@ impl BootConfiguration {
                     pop_element(&mut element_stack, &name.local_name)?;
 
                     if name.local_name == CONFIGURATION_ELEMENT {
-                        let bc = config.build().context("Boot Configuration is missing required fields!")?;
+                        let bc = config.build(update_xml).context("Boot Configuration is missing required fields!")?;
 
                         info!("Found {} configuration in boot.xml", bc._name);
 
@@ -163,7 +163,7 @@ impl BootConfiguration {
 }
 
 impl BootConfigurationBuilder {
-    pub fn build(self) -> anyhow::Result<BootConfiguration> {
+    pub fn build(self, update_xml: &mut UpdateXml) -> anyhow::Result<BootConfiguration> {
         Ok(BootConfiguration {
             _space_id: self.space_id.ok_or_else(|| anyhow!("Missing space_id"))?,
             _name: self.name.ok_or_else(|| anyhow!("Missing name"))?,
@@ -171,7 +171,7 @@ impl BootConfigurationBuilder {
             plf_root_hash: self.plf_root_hash.ok_or_else(|| anyhow!("Missing plf_root_hash"))?,
             hw_config_rev: self.hw_config_rev.ok_or_else(|| anyhow!("Missing hw_config_rev"))?,
             boot_config: TrimArea::from_path(self.boot_config.ok_or_else(|| anyhow!("Missing boot_config"))?)?,
-            boot_images: sin::from_paths(self.boot_images, &mut UpdateXml::empty())?,
+            boot_images: sin::from_paths(self.boot_images, update_xml)?, // we probably aren't skipping boot images, but just use it to be more correct
         })
     }
 }
@@ -256,10 +256,6 @@ pub struct UpdateXml {
 }
 
 impl UpdateXml {
-    pub fn empty() -> Self {
-        Self { map: HashMap::new() }
-    }
-
     pub fn from_dir(dir: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = dir.as_ref().join("update.xml");
         let file = File::open(&path).with_context(|| format!("Failed to open {}", path.display()))?;
