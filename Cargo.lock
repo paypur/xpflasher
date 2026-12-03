@@ -933,7 +933,7 @@ checksum = "2f45bb2c13fec6a6cb4c0f76a7e94839e110a14ec803ec2940777a94c347bc52"
 
 [[package]]
 name = "xpflasher"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cms",
