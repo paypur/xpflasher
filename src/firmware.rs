@@ -32,11 +32,12 @@ impl Firmware {
         match self.flash_inner(dev, other_slot) {
             Err(e) => {
                 if is_connection_aborted(&e) {
-                    bail!("{}", e.context("Device disconnected! Check the USB connection and try again."));
+                    Err(e.context("Device disconnected! Check the USB connection and try again."))
                 } else {
+                    // TODO: might skip original err
                     dev.exit_flash_mode()?;
                     dev.sync()?;
-                    bail!("{e}");
+                    Err(e)
                 }
             }
             Ok(_) => Ok(())
