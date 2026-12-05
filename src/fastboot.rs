@@ -132,76 +132,41 @@ impl FastbootDevice {
     /* utility commands */
     #[cfg(test)]
     pub fn print_firmware_history(&mut self) -> anyhow::Result<()> {
-        let data = self.command_expect_header("Read-TA:2:2475", Header::Data).context("Failed to read firmware history")?;
-        let len = data.as_hexadecimal()?;
-
-        let history = self.read_and_parse()?
-            .expect_header(Header::Data)?;
-
-        ensure!(history.len() == len as usize);
-
-        // println!("{:─<97}", "Firmware History");
-        println!("{}", history);
-
-        ensure!(self.read_and_parse()?.header == Header::Okay);
-
-        Ok(())
+        let history = self.command("Read-TA:2:2475").context("Failed to read firmware history")?;
+        Ok(println!("{history}"))
     }
 
     #[cfg(test)]
     pub fn reboot(&mut self) -> anyhow::Result<()> {
-        self.command_expect_header("reboot", Header::Okay).context("Failed to reboot!")?;
+        self.command("reboot").context("Failed to reboot!")?;
         Ok(info!("Rebooting."))
     }
 
     pub fn reboot_system(&mut self) -> anyhow::Result<()> {
-        self.command_expect_header("continue", Header::Okay).context("Failed to reboot to system!")?;
-        Ok(println!("Rebooting to system"))
+        self.command("continue").context("Failed to reboot to system!")?;
+        Ok(println!("Rebooting to system."))
     }
 
     pub fn enter_flash_mode(&mut self) -> anyhow::Result<()> {
         self.download(&[1u8])?;
-        self.command_expect_header("Write-TA:2:10100", Header::Okay).context("Failed to enter flash mode")?;
-        Ok(info!("Entered flash mode"))
+        self.command("Write-TA:2:10100").context("Failed to enter flash mode")?;
+        Ok(info!("Entered flash mode."))
     }
 
     pub fn exit_flash_mode(&mut self) -> anyhow::Result<()> {
         self.download(&[0u8])?;
-        self.command_expect_header("Write-TA:2:10100", Header::Okay).context("Failed to exit flash mode")?;
-        Ok(info!("Exited flash mode"))
+        self.command("Write-TA:2:10100").context("Failed to exit flash mode")?;
+        Ok(info!("Exited flash mode."))
     }
 
     pub fn sync(&mut self) -> anyhow::Result<()> {
-        self.command_expect_header("Sync", Header::Okay)?;
+        self.command("Sync")?;
         Ok(())
     }
 
     pub fn set_active_slot(&mut self, slot: Slot) -> anyhow::Result<()> {
-        self.command_expect_header(format!("set_active:{slot}"), Header::Okay).context("Failed to set active slot")?;
-        Ok(println!("Set active slot to {slot}"))
-    }
-
-    /// For commands that require multiple reads to receive the actual data
-    /// used by, Get-root-key-hash, Get-ufs-info, Read-TA:2:2475, and more
-    pub fn get_data(&mut self, cmd: &str) -> anyhow::Result<ByteVec> {
-        // outside of body, to avoid duplicate error message
-        let data = self.command_expect_header(cmd, Header::Data)?;
-
-        let mut body = || -> anyhow::Result<ByteVec> {
-            let len = data.as_hexadecimal()? as usize;
-
-            // second read for actual data
-            let res = self.read_and_parse()?;
-            ensure!(len == res.data.len(), "Expected {len} bytes, received {}!", res.data.len());
-
-            // if not OKAY in second read, should read a 3rd time to acknowledge
-            if res.header != Header::Okay {
-                self.read_and_parse()?.expect_header(Header::Okay)?;
-            }
-
-            Ok(res.data)
-        };
-        body().with_context(|| format!("Fastboot command {cmd} failed!"))
+        self.command(format!("set_active:{slot}")).context("Failed to set active slot")?;
+        Ok(println!("Set active slot to {slot}."))
     }
 
     pub fn getvar_u32(&mut self, cmd: &str) -> anyhow::Result<u32> {
@@ -213,21 +178,33 @@ impl FastbootDevice {
     }
 
     fn getvar(&mut self, cmd: &str) -> anyhow::Result<ByteVec> {
-        self.command_expect_header(format!("getvar:{cmd}"), Header::Okay)
+        self.command(format!("getvar:{cmd}"))
     }
 
-    pub fn command(&mut self, cmd: impl AsRef<str>) -> anyhow::Result<Response> {
+    pub fn command(&mut self, cmd: impl AsRef<str>) -> anyhow::Result<ByteVec> {
         let cmd = cmd.as_ref();
         debug!("{cmd}");
-        self.write_and_read_reply(cmd).with_context(|| format!("Fastboot command {cmd} failed!"))
-    }
 
-    pub fn command_expect(&mut self, cmd: impl AsRef<str>, header: Header, data: ByteVec) -> anyhow::Result<ByteVec> {
-        self.command(&cmd)?.expect(header, data).with_context(|| format!("Fastboot command {} failed!", cmd.as_ref()))
-    }
+        || -> anyhow::Result<ByteVec> {
+            match self.write_and_read(cmd)? {
+                Response { header: Header::Okay, data } => return Ok(data),
+                // For commands that require multiple reads to receive the actual data
+                // used by, Get-root-key-hash, Get-ufs-info, Read-TA:2:2475, and more
+                Response { header: Header::Data, data } => {
+                    let len = data.as_hexadecimal()? as usize;
 
-    pub fn command_expect_header(&mut self, cmd: impl AsRef<str>, expected: Header) -> anyhow::Result<ByteVec> {
-        self.command(&cmd)?.expect_header(expected).with_context(|| format!("Fastboot command {} failed!", cmd.as_ref()))
+                    // actual data
+                    let data = self.read_and_parse()?.expect_header(Header::None)?;
+                    ensure!(len == data.len(), "Expected {len} bytes, received {}!", data.len());
+
+                    // acknowledge
+                    self.read_and_parse()?.expect_header(Header::Okay)?;
+
+                    Ok(data)
+                },
+                r => bail!("Unexpected response: {r:#?}"),
+            }
+        }().with_context(|| format!("Fastboot command {cmd} failed!"))
     }
 
     /// Attempts to write a buffer to device
@@ -235,18 +212,19 @@ impl FastbootDevice {
         let len = data.as_ref().len();
         let hex_len = ByteVec::from_len(len as u32);
         let cmd = format!("download:{hex_len}");
+        debug!("{cmd}");
 
-        self.command_expect(cmd, Header::Data, hex_len)?;
+        ensure!(hex_len == self.write_and_expect_header(cmd, Header::Data)?, "Download length mismatch!");
         self.write_and_expect_header(data, Header::Okay).with_context(|| format!("Failed to download {} bytes to device!", len))?;
 
         Ok(())
     }
 
     pub fn write_and_expect_header(&mut self, cmd: impl AsRef<[u8]>, expected: Header) -> anyhow::Result<ByteVec> {
-        self.write_and_read_reply(cmd)?.expect_header(expected)
+        self.write_and_read(cmd)?.expect_header(expected)
     }
 
-    pub fn write_and_read_reply(&mut self, cmd: impl AsRef<[u8]>) -> anyhow::Result<Response> {
+    pub fn write_and_read(&mut self, cmd: impl AsRef<[u8]>) -> anyhow::Result<Response> {
         self.write(cmd)?;
         self.read_and_parse()
     }

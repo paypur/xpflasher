@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(usb.getvar_string("S1-root").unwrap(), "S1_Root_e090");
         assert_eq!(usb.getvar_string("Sake-root").unwrap(), "B7DF");
 
-        assert_eq!(usb.get_data("Get-root-key-hash ").unwrap().to_hexadecimal_string(), "C8D92A2DBA1482588EFF712963329500AC7155CEA8494FDD4B7B180F2F871801");
+        assert_eq!(usb.command("Get-root-key-hash").unwrap().to_hexadecimal_string(), "C8D92A2DBA1482588EFF712963329500AC7155CEA8494FDD4B7B180F2F871801");
 
         assert_eq!(usb.getvar_string("slot-count").unwrap(), "2");
         assert_eq!(usb.getvar_string("current-slot").unwrap(), "a");

@@ -90,17 +90,18 @@ fn main() -> anyhow::Result<()> {
     // let _sake_root = dev.getvar_string("Sake-root")?;
 
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
-    let sector_count = dev.get_data("Get-ufs-info")
+    let sector_count = dev.command("Get-ufs-info")
                           .and_then(|info| ufs_sector_count(&info))
-                          .or_else(|_| {
-                              dev.get_data("Get-emmc-info")
+                          .or_else(|e| {
+                              warn!("{e}");
+                              dev.command("Get-emmc-info")
                                  .and_then(|info| emmc_sector_count(&info))
                           })?;
 
     let partition_size = sector_count * sector_size as u64 / 1024;
     debug!("Partition size: {partition_size} KiB");
 
-    let root_key_hash = dev.get_data("Get-root-key-hash")?.to_hexadecimal_string();
+    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 

@@ -95,7 +95,7 @@ impl Sin {
 
         let has_slot = !is_partition_image && {
             match usb.command(format!("getvar:has-slot:{prefix}")) {
-                Ok(res) => res.data == b"yes",
+                Ok(data) => data == b"yes",
                 Err(e) => {
                     error!("{e}");
                     false
@@ -121,8 +121,7 @@ impl Sin {
                     (true, false) => format!("erase:{prefix}_{target_slot}"),
                     (true, true) => format!("erase:{prefix}_{}", target_slot.other()),
                 };
-                usb.command_expect_header(erase_cmd, Header::Okay)
-                   .context("Failed to erase partition before flashing. Possible that command timed out")?;
+                usb.command(erase_cmd).context("Failed to erase partition before flashing. Possible that command timed out")?;
             }
 
             Ok::<(), anyhow::Error>(())
@@ -135,14 +134,14 @@ impl Sin {
 
             if is_partition_image {
                 let cmd = prefix.replace("partitionimage_", "Repartition:");
-                usb.command_expect_header(cmd, Header::Okay).with_context(|| format!("Failed to repartition {prefix}, chunk {i} of {parts}"))?;
+                usb.command(cmd)?;
             } else {
                 let flash_cmd = match (has_slot, self.other) {
                     (false, _) => format!("flash:{prefix}"),
                     (true, false) => format!("flash:{prefix}_{target_slot}"),
                     (true, true) => format!("flash:{prefix}_{}", target_slot.other()),
                 };
-                usb.command_expect_header(flash_cmd, Header::Okay).with_context(|| format!("Failed to flash {prefix}, chunk {i} of {parts}"))?;
+                usb.command(flash_cmd)?;
             }
 
             progress.inc();
@@ -157,7 +156,7 @@ impl Sin {
 
         let hex_len = ByteVec::from_len(self.cms.len() as u32);
 
-        let mut res = dev.command(match dev.is_2021_or_newer {
+        let mut res = dev.write_and_read(match dev.is_2021_or_newer {
             true => format!("download:{hex_len}"), // seems to work on older devices anyways
             false => format!("signature:{hex_len}")
         })?;
@@ -166,7 +165,7 @@ impl Sin {
             Header::Okay | Header::Data => (),
             Header::Fail if dev.is_2021_or_newer => {
                 dev.is_2021_or_newer = false;
-                res = dev.command(format!("signature:{hex_len}"))?;
+                res = dev.write_and_read(format!("signature:{hex_len}"))?;
             },
             h => anyhow::bail!("Unexpected command response: {h}: {}", res.data)
         }

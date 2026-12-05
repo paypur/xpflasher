@@ -104,7 +104,7 @@ impl TrimArea {
 
         for unit in &self.units {
             usb.download(&unit.data)?;
-            usb.command_expect_header(format!("Write-TA:{}:{}", self.partition, unit.id), Header::Okay)?;
+            usb.command(format!("Write-TA:{}:{}", self.partition, unit.id))?;
             progress.inc();
         }
 
