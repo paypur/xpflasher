@@ -3,7 +3,7 @@ use crate::firmware::Firmware;
 use crate::types::{Slot};
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
-use log::{debug, warn};
+use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
 
@@ -26,7 +26,14 @@ fn main() -> anyhow::Result<()> {
 
     println!("{} v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+
+    let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
+        args.remove(i);
+        true
+    } else {
+        false
+    };
 
     if args.len() < 2 {
         let e = anyhow!("Missing directory argument");
@@ -115,8 +122,12 @@ fn main() -> anyhow::Result<()> {
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
 
-    println!("Ready to flash device, press ENTER to continue ...");
-    pause();
+    if no_prompt {
+        info!("Skipping user prompt");
+    } else {
+        println!("Ready to flash device, press ENTER to continue ...");
+        pause();
+    }
 
     /* flashing */
     firmware.flash(&mut dev, other_slot)?;
