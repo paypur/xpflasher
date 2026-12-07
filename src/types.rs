@@ -167,17 +167,29 @@ impl ProgressBar {
         }
 
         // spinner is just a space after finishing
-        let template = format!(" {{spinner}} {{prefix:<{PREFIX_LEN}}} {{elapsed:>3.yellow}} [{{bar:30.cyan/blue}}] {{percent:>2}}%");
+        let template = format!(" {{spinner}} {{prefix:<{PREFIX_LEN}}} {{elapsed_ms:>5.yellow}} [{{bar:30.cyan/blue}}] {{percent:>2}}%");
 
         let mut prefix = text.into();
         prefix.truncate(PREFIX_LEN);
 
+        let style = ProgressStyle::with_template(template.as_str()).unwrap().progress_chars("#*-")
+            .with_key("elapsed_ms", |state: &indicatif::ProgressState, w: &mut dyn std::fmt::Write| {
+                let ms = state.elapsed().as_millis();
+                if ms > 1000 {
+                    let s = ms / 1000;
+                    let ds = (ms / 100) % 10;
+                    write!(w, "{s}.{ds}s").unwrap();
+                } else {
+                    write!(w, "{ms}ms").unwrap();
+                }
+            });
+
         let bar = indicatif::ProgressBar::new(parts)
-            .with_style(ProgressStyle::with_template(template.as_str()).unwrap().progress_chars("#*-"))
+            .with_style(style)
             .with_prefix(prefix)
             .with_finish(ProgressFinish::AbandonWithMessage(Cow::Owned(console::style("✗").red().bright().to_string())));
 
-        bar.enable_steady_tick(Duration::from_millis(100));
+        bar.enable_steady_tick(Duration::from_millis(50));
 
         Self { bar }
     }
@@ -189,7 +201,6 @@ impl ProgressBar {
     pub fn inc(&self) {
         self.bar.inc(1)
     }
-
 
     pub fn step<T, E>(&mut self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let value = f()?;
@@ -207,7 +218,7 @@ impl ProgressBar {
     }
 
     fn set_finished_style(&mut self) {
-        self.bar.set_style(self.bar.style().template(" {msg} {prefix:<40} {elapsed:>3.yellow}").unwrap());
+        self.bar.set_style(self.bar.style().template(" {msg} {prefix:<40} {elapsed_ms:>5.yellow}").unwrap());
     }
 }
 
