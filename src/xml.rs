@@ -3,7 +3,7 @@ use crate::sin::Sin;
 use crate::ta::TrimArea;
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{info, trace};
-use regex::Regex;
+use regex_lite::Regex;
 use std::collections::{HashMap};
 use std::fs::File;
 use std::io::BufReader;
