@@ -164,6 +164,6 @@ impl UnvalidatedFirmware {
     fn all_sins_par_iter(&self) -> impl IndexedParallelIterator<Item = &Sin> {
         self.sins.par_iter()
             .chain(self.partitions.par_iter())
-            .chain(self.sins.par_iter())
+            .chain(self.boot_config.boot_images.par_iter())
     }
 }
