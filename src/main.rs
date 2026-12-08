@@ -58,7 +58,6 @@ fn main() -> anyhow::Result<()> {
     }
 
     let cwd = args[1].as_str();
-    // std::env::set_current_dir(&cwd).context(cwd.to_owned())?;
 
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);

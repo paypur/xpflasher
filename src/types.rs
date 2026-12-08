@@ -29,11 +29,11 @@ impl Slot {
     }
 }
 
-impl TryFrom<String> for Slot {
+impl TryFrom<&str> for Slot {
     type Error = anyhow::Error;
 
-    fn try_from(value: String) -> anyhow::Result<Self> {
-        match value.as_str() {
+    fn try_from(value: &str) -> anyhow::Result<Self> {
+        match value {
             "a" | "A" => Ok(Slot::A),
             "b" | "B" => Ok(Slot::B),
             _ => Err(anyhow!("Invalid slot: {}", value))
@@ -41,9 +41,25 @@ impl TryFrom<String> for Slot {
     }
 }
 
+impl TryFrom<String> for Slot {
+    type Error = anyhow::Error;
+
+    fn try_from(value: String) -> anyhow::Result<Self> {
+        value.as_str().try_into()
+    }
+}
+
 impl Display for Slot {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
+        if f.alternate() {
+            let s = match self {
+                Slot::A => console::style(Slot::A).red().bright(),
+                Slot::B => console::style(Slot::B).blue().bright()
+            };
+            write!(f, "{}", s.to_string())
+        } else {
+            write!(f, "{}", self.as_str())
+        }
     }
 }
 
