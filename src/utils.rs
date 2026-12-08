@@ -1,8 +1,9 @@
-use log::{debug, log_enabled, trace, Level};
-use std::fmt::Write;
-use std::fs::{DirEntry};
-use std::path::PathBuf;
+use log::{Level, debug, log_enabled, trace};
 use nusb::Speed;
+use rayon::iter::split;
+use std::fmt::Write;
+use std::fs::DirEntry;
+use std::path::PathBuf;
 
 pub fn trace_formatted_hex(message: &str, buffer: &[u8]) {
     if log_enabled!(Level::Trace) {
@@ -11,26 +12,41 @@ pub fn trace_formatted_hex(message: &str, buffer: &[u8]) {
 }
 
 pub fn formatted_hex(message: &str, buffer: &[u8]) -> String {
-    let mut builder = String::with_capacity(0xF00);
-
+    const LIMIT: usize = 0x200;
+    const CHUNK_SIZE: usize = 16;
+    let mut builder = String::with_capacity(CHUNK_SIZE);
     let _ = writeln!(builder, "{}[0x{:X}]:", message, buffer.len());
 
-    buffer.chunks(16)
-          .take(64)
+    buffer.chunks(CHUNK_SIZE)
+          .take(LIMIT / CHUNK_SIZE)
           .enumerate()
           .for_each(|(i, chunk)| {
-              let _ = writeln!(builder, "0x{i:07X}0  {:<48} {}", chunk.iter().map(|b| format!("{b:02X} ")).collect::<String>(), u8_ascii(chunk));
+              let mut hex = String::with_capacity(64);
+
+              for split in chunk.chunk_by(|a, b| (*a == 0) && (*b == 0)) {
+                  if split[0] != 0 {
+                      let _ = write!(hex, "{:02X} ", split[0]);
+                  } else {
+                      let _ = write!(hex, "{}", console::style("00 ".repeat(split.len())).dim());
+                  }
+              }
+
+              let _ = writeln!(builder, "0x{i:07X}0  {} {}", console::pad_str(&hex, 48, console::Alignment::Left, None), formatted_ascii(chunk));
           });
 
     builder
 }
 
-pub fn u8_ascii(line: &[u8]) -> String {
-    line.iter()
-        .map(|b| match *b >= 33 && *b < 127 {
-            true => *b as char,
-            false => '.',
-        }).collect::<String>()
+pub fn formatted_ascii(line: &[u8]) -> String {
+    let mut ascii = String::new();
+    for split in line.chunk_by(|a, b| !a.is_ascii_graphic() && !b.is_ascii_graphic()) {
+        if split[0].is_ascii_graphic() {
+            ascii.push(split[0] as char);
+        } else {
+            let _ = write!(ascii, "{}", console::style(".".repeat(split.len())).dim());
+        }
+    }
+    ascii
 }
 
 pub fn is_sin_file(entry: std::io::Result<DirEntry>) -> Option<PathBuf> {
@@ -65,7 +81,7 @@ pub fn speed_as_data_rate(speed: Speed) -> &'static str {
 /// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ufs/ns-ufs-ufs_device_descriptor
 /// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ufs/ns-ufs-ufs_unit_descriptor
 pub fn ufs_sector_count(ufs_info: &[u8]) -> anyhow::Result<u64> {
-    debug!("{}", formatted_hex("UFS", ufs_info));
+    // debug!("{}", formatted_hex("UFS", ufs_info));
     let device_descriptor_length = ufs_info[0];
     let unit_descriptor = &ufs_info[(device_descriptor_length as usize)..];
     Ok(u64::from_be_bytes(unit_descriptor[0x18..=0x1F].try_into()?))
@@ -74,7 +90,7 @@ pub fn ufs_sector_count(ufs_info: &[u8]) -> anyhow::Result<u64> {
 
 /// https://api.riot-os.org/structsdmmc__ext__csd__t.html
 pub fn emmc_sector_count(emmc_info: &[u8]) -> anyhow::Result<u64> {
-    debug!("{}", formatted_hex("EMMC", emmc_info));
+    // debug!("{}", formatted_hex("EMMC", emmc_info));
     Ok(u32::from_be_bytes(emmc_info[0xd4..0xd8].try_into()?) as u64)
 }
 

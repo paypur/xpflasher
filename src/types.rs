@@ -1,3 +1,4 @@
+use crate::utils::formatted_ascii;
 use anyhow::{Context, Result, anyhow};
 use derive_more::{AsRef, Deref, DerefMut};
 use indicatif::{ProgressFinish, ProgressStyle};
@@ -101,12 +102,6 @@ impl From<Vec<u8>> for ByteVec {
     }
 }
 
-impl<const N: usize> From<[u8; N]> for ByteVec {
-    fn from(value: [u8; N]) -> Self {
-        Vec::from(value).into()
-    }
-}
-
 impl From<&[u8]> for ByteVec {
     fn from(value: &[u8]) -> Self {
         Vec::from(value).into()
@@ -133,7 +128,7 @@ impl FromIterator<u8> for ByteVec {
 
 impl Debug for ByteVec {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.data.iter().map(|&b| b as char).collect::<String>())
+        write!(f, "{}", formatted_ascii(&self.data))
     }
 }
 
