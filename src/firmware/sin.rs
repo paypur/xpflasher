@@ -23,7 +23,8 @@ use tar::{Archive, Entry, EntryType};
 
 pub struct Sin {
     pub prefix: String,
-    other: bool,
+    pub other: bool,
+    is_partition_image: bool,
     cms: Vec<u8>,
     sparse_images: Vec<Vec<u8>>,
 }
@@ -59,10 +60,13 @@ impl Sin {
         }
 
         let prefix = prefix.ok_or_else(|| anyhow!("Failed to get prefix from {}", path.display()))?;
+        // TODO: is this assumption always true?
+        let is_partition_image = prefix.starts_with("partitionimage_");
+
         ensure!(!cms.is_empty(), "No cms found in {}", path.display());
         ensure!(!sparse_images.is_empty(), "No sparse images found in {}", path.display());
 
-        Ok(Self { prefix, other, cms, sparse_images })
+        Ok(Self { prefix, other, is_partition_image, cms, sparse_images })
     }
 
     /// Only validates the sha256 hash of each sparse chunk, but does not validate the chain of trust
@@ -86,29 +90,15 @@ impl Sin {
               })
     }
 
-    pub fn flash(&self, usb: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
+    pub fn flash(&self, usb: &mut FastbootDevice, target_slot: Option<Slot>) -> anyhow::Result<()> {
         let prefix = self.prefix.as_str();
 
         info!("Processing {}", prefix);
 
-        // TODO: is this assumption always true?
-        let is_partition_image = self.prefix.starts_with("partitionimage_");
-
-        let has_slot = !is_partition_image && {
-            match usb.command(format!("getvar:has-slot:{prefix}")) {
-                Ok(data) => data == b"yes",
-                Err(e) => {
-                    error!("{e}");
-                    false
-                }
-            }
-        };
-
         let parts = 1 + self.sparse_images.len() as u64;
-        let text = match (has_slot, self.other) {
-            (false, _) => prefix.to_owned(),
-            (true, false) => format!("{prefix} ({target_slot})"),
-            (true, true) => format!("{prefix} ({})", target_slot.other()),
+        let text = match target_slot {
+            None => prefix.to_owned(),
+            Some(slot)  => format!("{prefix} ({slot:#})"),
         };
         let mut progress = ProgressBar::new(parts, text);
 
@@ -116,12 +106,8 @@ impl Sin {
             self.download_cms(usb).context("Failed to flash cms")?;
 
             // include this in the step since downloading cms is so fast
-            if !is_partition_image {
-                let erase_cmd = match (has_slot, self.other) {
-                    (false, _) => format!("erase:{prefix}"),
-                    (true, false) => format!("erase:{prefix}_{target_slot}"),
-                    (true, true) => format!("erase:{prefix}_{}", target_slot.other()),
-                };
+            if !self.is_partition_image {
+                let erase_cmd = self.slot_command("erase", target_slot);
                 usb.command(erase_cmd).context("Failed to erase partition before flashing. Possible that command timed out")?;
             }
 
@@ -130,19 +116,14 @@ impl Sin {
 
         for (i, chunk) in self.sparse_images.iter().enumerate() {
             progress.suspend(|| info!("Downloading sparse chunk {prefix}.{i}"));
-
             usb.download(chunk).with_context(|| format!("Failed to transfer {prefix}, chunk {i} of {parts}"))?;
 
-            if is_partition_image {
+            if self.is_partition_image {
                 let cmd = prefix.replace("partitionimage_", "Repartition:");
-                usb.command(cmd)?;
+                usb.command(cmd).with_context(|| format!("Failed to repartition {prefix}, chunk {i} of {parts}"))?;
             } else {
-                let flash_cmd = match (has_slot, self.other) {
-                    (false, _) => format!("flash:{prefix}"),
-                    (true, false) => format!("flash:{prefix}_{target_slot}"),
-                    (true, true) => format!("flash:{prefix}_{}", target_slot.other()),
-                };
-                usb.command(flash_cmd)?;
+                let flash_cmd = self.slot_command("flash", target_slot);
+                usb.command(flash_cmd).with_context(|| format!("Failed to flash {prefix}, chunk {i} of {parts}"))?;
             }
 
             progress.inc();
@@ -189,6 +170,14 @@ impl Sin {
         }
 
         Ok(())
+    }
+
+    fn slot_command(&self, cmd: &str, target_slot: Option<Slot>) -> String {
+        let prefix = self.prefix.as_str();
+        match target_slot {
+            None => format!("{cmd}:{prefix}"),
+            Some(slot) => format!("{cmd}:{prefix}_{slot}"),
+        }
     }
 
     /// Returns tar entry header name

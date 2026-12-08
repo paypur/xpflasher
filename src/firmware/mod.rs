@@ -7,9 +7,11 @@ use crate::fastboot::FastbootDevice;
 use crate::types::{ProgressBar, Slot};
 use crate::utils::{is_connection_aborted, is_not_found};
 use anyhow::{Context, bail, ensure};
-use log::info;
+use log::{error, info};
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use sin::Sin;
+use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::path::Path;
 use ta::TrimArea;
 use xml::{BootConfiguration, UpdateXml};
@@ -32,8 +34,9 @@ impl Firmware {
         UnvalidatedFirmware::from(dir, None, None).and_then(UnvalidatedFirmware::validate)
     }
 
-    pub fn flash(self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
-        match self.flash_inner(dev, other_slot) {
+    pub fn flash(self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
+        println!("Flashing to inactive slot {inactive_slot:#}");
+        match self.flash_inner(dev, inactive_slot) {
             Err(e) => {
                 if is_connection_aborted(&e) {
                     Err(e.context("Device disconnected! Check the USB connection and try again."))
@@ -48,36 +51,60 @@ impl Firmware {
         }
     }
 
-    fn flash_inner(self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
+    fn flash_inner(mut self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
         dev.enter_flash_mode()?;
-        // partition just has to be first on 1VI, otherwise cause a bootloop
-        Self::flash_partitions(dev, self.partitions, other_slot)?;
-        Self::flash_sins(dev, self.sins, other_slot)?;
+        // partition just has to be first on 1VI, otherwise causes a bootloop
+        Self::flash_partitions(dev, self.partitions)?;
+
+        let slots = PartitionSlots::from(dev, self.sins.iter().chain(self.boot_config.boot_images.iter()), inactive_slot)?;
+        Self::sort_sins(&mut self.sins, inactive_slot, &slots);
+
+        Self::flash_sins(dev, self.sins, &slots)?;
         Self::flash_trim_areas(dev, self.trim_areas)?;
-        Self::flash_boot(dev, self.boot_config, other_slot)?;
+        Self::flash_boot(dev, self.boot_config, &slots)?;
         dev.exit_flash_mode()?;
         dev.sync()?;
-        dev.set_active_slot(other_slot)?;
+        dev.set_active_slot(inactive_slot)?;
         Ok(println!("\nFlashing complete!"))
     }
 
-    fn flash_partitions(dev: &mut FastbootDevice, partition: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
+    /// Sorts sins by inactive slot, active slot, then unslotted
+    fn sort_sins(sins: &mut Vec<Sin>, inactive_slot: Slot, slots: &PartitionSlots) {
+        sins.sort_by(|x, y| {
+            match (slots.target_slot(x), slots.target_slot(y)) {
+                (Some(s_x), Some(s_y)) => {
+                    if s_x == inactive_slot {
+                        Ordering::Less
+                    } else if s_y == inactive_slot {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Equal
+                    }
+                },
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal
+            }
+        });
+    }
+
+    fn flash_partitions(dev: &mut FastbootDevice, partition: Vec<Sin>) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing ./partition/").bold().italic().magenta());
 
         // failing here causes "your device is corrupted and cannot be trusted" error to appear on boot
         for sin in partition {
-            sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?;
+            sin.flash(dev, None).with_context(|| format!("Failed to flash {}", sin.prefix))?;
         }
 
         Ok(())
     }
 
-    fn flash_sins(dev: &mut FastbootDevice, sins: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
+    fn flash_sins(dev: &mut FastbootDevice, sins: Vec<Sin>, slots: &PartitionSlots) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing *.sin").bold().italic().magenta());
 
         // can flash some sin files and still boot
         for sin in sins {
-            sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?
+            sin.flash(dev, slots.target_slot(&sin)).with_context(|| format!("Failed to flash {}", sin.prefix))?
         };
 
         Ok(())
@@ -94,14 +121,14 @@ impl Firmware {
         Ok(())
     }
 
-    fn flash_boot(dev: &mut FastbootDevice, boot: BootConfiguration, slot: Slot) -> anyhow::Result<()> {
+    fn flash_boot(dev: &mut FastbootDevice, boot: BootConfiguration, slots: &PartitionSlots) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing ./boot/").bold().italic().magenta());
 
         boot.boot_config.flash(dev)?;
 
         // seems to be just one file
-        for sin in &boot.boot_images {
-            sin.flash(dev, slot).with_context(|| format!("Failed to flash {}", sin.prefix))?;
+        for sin in boot.boot_images {
+            sin.flash(dev, slots.target_slot(&sin)).with_context(|| format!("Failed to flash {}", sin.prefix))?;
         }
 
         Ok(())
@@ -173,5 +200,32 @@ impl UnvalidatedFirmware {
         self.sins.par_iter()
             .chain(self.partitions.par_iter())
             .chain(self.boot_config.boot_images.par_iter())
+    }
+}
+
+struct PartitionSlots {
+    set: HashSet<String>,
+    inactive_slot: Slot
+}
+
+impl PartitionSlots {
+    fn from<'a>(dev: &mut FastbootDevice, sins: impl Iterator<Item = &'a Sin>, inactive_slot: Slot) -> anyhow::Result<Self> {
+        let mut set = HashSet::new();
+        for sin in sins {
+            if dev.command(format!("getvar:has-slot:{}", sin.prefix))? == b"yes" {
+                set.insert(sin.prefix.clone());
+            }
+        }
+        Ok(Self { set, inactive_slot })
+    }
+
+    fn target_slot(&self, sin: &Sin) -> Option<Slot> {
+        self.set.contains(&sin.prefix).then(|| {
+            if sin.other {
+                self.inactive_slot.other()
+            } else {
+                self.inactive_slot
+            }
+        })
     }
 }

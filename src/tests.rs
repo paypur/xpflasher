@@ -99,7 +99,7 @@ mod tests {
         let vec = vec![0u8; max_download_size];
         let sin = Sin::from_path("tests/data/firmware/H8314_Customized_US_52.1.A.3.137-R7C/system_X-FLASH-ALL-B6B5.sin").unwrap();
 
-        data_rate(&sin, sin.size(), |s| Sin::flash(s, &mut *dev, slot.other()).unwrap());
+        data_rate(&sin, sin.size(), |s| Sin::flash(s, &mut *dev, Some(slot.other())).unwrap());
         data_rate(vec, max_download_size, |b: &Vec<u8>| dev.download(b).unwrap());
 
         dev.reboot().unwrap();

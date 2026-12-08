@@ -129,7 +129,7 @@ fn main() -> anyhow::Result<()> {
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 
-    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
+    let inactive_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
 
     match dev.getvar_u32("Battery") {
         Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
@@ -161,7 +161,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     /* flashing */
-    firmware.flash(&mut dev, other_slot)?;
+    firmware.flash(&mut dev, inactive_slot)?;
 
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
@@ -170,7 +170,7 @@ fn main() -> anyhow::Result<()> {
         println!("Patching boot image with {magisk}");
         let magisk = Path::new(&magisk);
         magisk::patch_image_with_apk(&mut boot_image, magisk, temp_dir.path())?;
-        magisk::flash_image(&boot_image, other_slot)?;
+        magisk::flash_image(&boot_image, inactive_slot)?;
     };
 
     Ok(())
