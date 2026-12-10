@@ -6,9 +6,11 @@ use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
+use std::path::Path;
 
 mod fastboot;
 mod firmware;
+mod magisk;
 mod sin;
 mod ta;
 mod types;
@@ -27,6 +29,13 @@ fn main() -> anyhow::Result<()> {
     println!("{} v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 
     let mut args: Vec<String> = std::env::args().collect();
+
+    if let Some(i) = args.iter().position(|s| s == "--magisk") {
+        if let Some(magisk) = args.get(i + 1) {
+            let img = fs::read("boot_X-FLASH-ALL-B6B5.img")?;
+            magisk::patch_img_with_apk(img, &Path::new(magisk))?;
+        }
+    }
 
     let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
         args.remove(i);
