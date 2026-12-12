@@ -1,15 +1,22 @@
+use crate::utils::trace_formatted_hex;
+use anyhow::{Context, bail, ensure};
+use log::trace;
+use regex_lite::Regex;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::{BufReader, Read, Seek, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use anyhow::Context;
-use zip::read::ZipFile;
+use std::time::{Duration, Instant};
 use zip::ZipArchive;
-use crate::utils::trace_formatted_hex;
+use zip::read::ZipFile;
 
-pub fn patch_img_with_apk(img: Vec<u8>, apk: &Path) -> anyhow::Result<Vec<u8>> {
+const MAGIC: &[u8; 8] = b"ANDROID!";
+
+pub fn patch_img_with_apk(img: &[u8], apk: &Path, legacy_sar: bool) -> anyhow::Result<Vec<u8>> {
+    ensure!(img.starts_with(MAGIC), "Boot image doesn't start with magic prefix!");
+
     let dir = tempfile::tempdir()?;
 
     let magisk_file = File::open(apk).with_context(|| format!("Failed to open {}", apk.display()))?;
@@ -27,9 +34,27 @@ pub fn patch_img_with_apk(img: Vec<u8>, apk: &Path) -> anyhow::Result<Vec<u8>> {
     fs::set_permissions(&magisk_boot, Permissions::from_mode(0o700))?;
 
     {
+        let s = fs::read_to_string(&boot_patch)?;
+        let s = s.replacen("# Flags",
+                           r"# Flags
+get_flags", 1);
+
+        let s = s.replace(r#"$BOOTMODE && [ -z "$PREINITDEVICE" ] && PREINITDEVICE=$(./magisk --preinit-device)"#, "");
+
+        let _ = fs::write(&boot_patch, s)?;
+    }
+
+    {
         let s = fs::read_to_string(&util_functions)?;
-        let s = s.replace(r#"echo -e "ui_print $1\nui_print" >> /proc/self/fd/$OUTFD"#, r#"echo "$1""#);
+
         let s = s.replace("getprop", "adb shell getprop");
+
+        let get_flags = Regex::new(r"if (grep .*);")?;
+        let s = get_flags.replace_all(&s, r#"if adb shell "$1";"#).to_string();
+
+        // $(find /dev/block \( -type b -o -type c -o -type l \) -iname vbmeta_a | head -n 1)
+        let find_block = Regex::new(r"\$\((find .*)\)")?;
+        let s = find_block.replace_all(&s, r#"$(adb shell "$1")"#).to_string();
 
         let mut f = OpenOptions::new().write(true).truncate(true).open(&util_functions)?;
         f.write_all(s.as_bytes())?;
@@ -37,7 +62,8 @@ pub fn patch_img_with_apk(img: Vec<u8>, apk: &Path) -> anyhow::Result<Vec<u8>> {
     }
 
     // if log_enabled!(Level::Trace) {
-    //     trace!("\n{}", fs::read_to_string(&util_functions));
+    //     trace!("\n{}", fs::read_to_string(&boot_patch)?);
+    //     trace!("\n{}", fs::read_to_string(&util_functions)?);
     // }
 
     let img_path = dir.path().join("boot.img");
@@ -46,13 +72,13 @@ pub fn patch_img_with_apk(img: Vec<u8>, apk: &Path) -> anyhow::Result<Vec<u8>> {
 
     let output = Command::new("sh")
         .current_dir(dir.path())
-        .env("KEEPVERITY", "true")
-        .env("KEEPFORCEENCRYPT", "true")
+        .env("BOOTMODE", "true")
+        .env("LEGACYSAR", legacy_sar.to_string())
         .arg(&boot_patch)
         .arg(&img_path)
         .status()?;
 
-    println!("{:#?}", output);
+    trace!("{:#}", output);
 
     let patched_img = fs::read(dir.path().join("new-boot.img"))?;
     trace_formatted_hex("Patched boot image", &patched_img);
@@ -68,4 +94,35 @@ fn write_to_tmp(mut zip: ZipFile<impl Read + Seek>, dir: &Path, name: &str) -> a
         .open(&path)?;
     std::io::copy(&mut zip, &mut tmp)?;
     Ok(path)
+}
+
+const REBOOT_TIMEOUT: u64 = 30;
+
+pub fn adb_check_legacy_sar() -> anyhow::Result<bool> {
+    let mut wait_cmd = Command::new("adb")
+        .arg("wait-for-device")
+        .spawn()?;
+
+    let deadline = Instant::now() + Duration::from_secs(REBOOT_TIMEOUT);
+    loop {
+        if let Some(status) = wait_cmd.try_wait()? {
+            if !status.success() {
+                bail!("`adb wait-for-device` exited with error: {status}");
+            }
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = wait_cmd.kill();
+            bail!("Timed out waiting for USB device ({REBOOT_TIMEOUT}s)");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let legacy_sar = Command::new("adb")
+        .args(["shell", "grep ' / ' /proc/mounts | grep -q '/dev/root'"])
+        .status()
+        .context("Failed to execute `adb shell`")?
+        .success();
+
+    Ok(legacy_sar)
 }
