@@ -1,12 +1,13 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
-use crate::types::{Slot};
+use crate::types::Slot;
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 mod fastboot;
 mod firmware;
@@ -30,12 +31,6 @@ fn main() -> anyhow::Result<()> {
 
     let mut args: Vec<String> = std::env::args().collect();
 
-    if let Some(i) = args.iter().position(|s| s == "--magisk") {
-        if let Some(magisk) = args.get(i + 1) {
-            let img = fs::read("boot_X-FLASH-ALL-B6B5.img")?;
-            magisk::patch_img_with_apk(img, &Path::new(magisk))?;
-        }
-    }
 
     let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
         args.remove(i);
@@ -66,7 +61,6 @@ fn main() -> anyhow::Result<()> {
     }
 
     let cwd = args[1].as_str();
-    // std::env::set_current_dir(&cwd).context(cwd.to_owned())?;
 
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);
@@ -130,6 +124,7 @@ fn main() -> anyhow::Result<()> {
 
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
+    let boot_image = firmware.find_boot_image().unwrap().to_vec(); // TODO: dont clone
 
     if no_prompt {
         info!("Skipping user prompt");
@@ -142,7 +137,20 @@ fn main() -> anyhow::Result<()> {
     firmware.flash(&mut dev, other_slot)?;
 
     // dev.print_firmware_history()?;
-    dev.reboot_system().context("It is safe to restart the device manually")
+    dev.reboot_system().context("It is safe to restart the device manually")?;
+
+    if let Some(magisk) = args.iter().position(|s| s == "--magisk").and_then(|i| args.get(i + 1)) {
+        let legacy_sar = magisk::adb_check_legacy_sar()?;
+
+        let patch = magisk::patch_img_with_apk(boot_image.as_slice(), &Path::new(magisk), legacy_sar)?;
+
+        let out = Command::new("adb").arg("reboot").arg("fastboot").output()?;
+        let out = Command::new("adb").arg("kill-server").output()?;
+
+        // dev.command("fastboot flash img")
+    };
+
+    Ok(())
 }
 
 fn pause() {

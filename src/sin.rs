@@ -239,6 +239,17 @@ pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &mut Upd
     Ok(sins)
 }
 
+pub fn find_boot_image(sins: &Vec<Sin>) -> Option<&[u8]> {
+    sins.iter()
+        .find_map(|s| (s.prefix == "init_boot")
+        .then_some(s.sparse_images.get(0).map(Vec::as_slice)))
+        .flatten()
+        .or_else(|| sins.iter()
+                        .find_map(|s| (s.prefix == "boot")
+                        .then_some(s.sparse_images.get(0).map(Vec::as_slice)))
+                        .flatten())
+}
+
 fn open_sin_archive(sin_path: &Path) -> anyhow::Result<Archive<Box<dyn Read>>> {
     let mut sin_file = File::open(sin_path)?;
 

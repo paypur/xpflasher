@@ -102,6 +102,10 @@ impl Firmware {
 
         Ok(())
     }
+
+    pub fn find_boot_image(&self) -> Option<&[u8]> {
+        sin::find_boot_image(&self.sins)
+    }
 }
 
 struct UnvalidatedFirmware {
