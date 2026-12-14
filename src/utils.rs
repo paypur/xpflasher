@@ -1,9 +1,13 @@
+use anyhow::bail;
+use anyhow::Context;
 use log::{Level, debug, log_enabled, trace};
-use nusb::Speed;
-use rayon::iter::split;
+use nusb::hotplug::HotplugEvent;
+use nusb::{DeviceInfo, Speed};
 use std::fmt::Write;
 use std::fs::DirEntry;
 use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 pub fn trace_formatted_hex(message: &str, buffer: &[u8]) {
     if log_enabled!(Level::Trace) {
@@ -87,7 +91,6 @@ pub fn ufs_sector_count(ufs_info: &[u8]) -> anyhow::Result<u64> {
     Ok(u64::from_be_bytes(unit_descriptor[0x18..=0x1F].try_into()?))
 }
 
-
 /// https://api.riot-os.org/structsdmmc__ext__csd__t.html
 pub fn emmc_sector_count(emmc_info: &[u8]) -> anyhow::Result<u64> {
     // debug!("{}", formatted_hex("EMMC", emmc_info));
@@ -104,4 +107,53 @@ pub fn is_not_found(error: &anyhow::Error) -> bool {
     error.chain()
          .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
          .any(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
+}
+
+pub fn wait_for_adb(timeout: Duration) -> anyhow::Result<()> {
+    let mut adb = Command::new("adb")
+        .arg("wait-for-device")
+        .spawn()?;
+
+    let start = Instant::now();
+    let deadline = start + timeout;
+    loop {
+        if let Some(status) = adb.try_wait()? {
+            if !status.success() {
+                bail!("`adb wait-for-device` exited with error: {status}");
+            }
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = adb.kill();
+            bail!("Timed out waiting for USB device ({}s)", timeout.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    debug!("Waited {:.1}s for adb device", start.elapsed().as_secs_f32());
+    Ok(())
+}
+
+pub fn wait_for_fastboot(timeout: Duration) -> anyhow::Result<DeviceInfo> {
+    let wait_on_device = async || -> anyhow::Result<DeviceInfo> {
+        let watch = nusb::watch_devices()?;
+        for event in futures_lite::stream::block_on(watch) {
+            match event {
+                HotplugEvent::Connected(d) => {
+                    debug!("Connected to hotplug {:#?}", d);
+                    if d.vendor_id() == 0x0FCE && d.product_id() == 0x0DDE {
+                        return Ok(d);
+                    };
+                },
+                _ => ()
+            }
+        }
+        bail!("Failed to find fastboot device!")
+    };
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        tokio::time::timeout(timeout, wait_on_device()).await
+    })
+      .with_context(|| format!("Timed out waiting for fastboot device ({}s)", timeout.as_secs()))
+      .flatten()
 }
