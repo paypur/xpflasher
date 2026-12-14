@@ -7,11 +7,11 @@ use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 mod fastboot;
 mod firmware;
 mod magisk;
+mod boot_image;
 mod sin;
 mod ta;
 mod types;
@@ -124,7 +124,7 @@ fn main() -> anyhow::Result<()> {
 
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
-    let boot_image = firmware.find_boot_image().unwrap().to_vec(); // TODO: dont clone
+    let boot_image = firmware.find_boot_image();
 
     if no_prompt {
         info!("Skipping user prompt");
@@ -139,15 +139,16 @@ fn main() -> anyhow::Result<()> {
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
-    if let Some(magisk) = args.iter().position(|s| s == "--magisk").and_then(|i| args.get(i + 1)) {
-        let legacy_sar = magisk::adb_check_legacy_sar()?;
+    if let Some(i) = args.iter().position(|s| s == "--magisk") {
+        if !cfg!(target_os = "linux") {
+            println!("--magisk flag is only supported on Linux");
+            return Ok(())
+        }
 
-        let patch = magisk::patch_img_with_apk(boot_image.as_slice(), &Path::new(magisk), legacy_sar)?;
-
-        let out = Command::new("adb").arg("reboot").arg("fastboot").output()?;
-        let out = Command::new("adb").arg("kill-server").output()?;
-
-        // dev.command("fastboot flash img")
+        let magisk = args.get(i + 1).context("Missing Magisk apk at argument")?;
+        let mut boot_image = boot_image.context("Missing boot image .sin")?.clone_to_partition_image()?;
+        magisk::patch_image_with_apk(&mut boot_image, &Path::new(magisk))?;
+        magisk::flash_image(&boot_image, other_slot)?;
     };
 
     Ok(())

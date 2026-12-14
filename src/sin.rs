@@ -1,4 +1,5 @@
 use crate::fastboot::{FastbootDevice, Header};
+use crate::boot_image::BootImage;
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
 use crate::xml::UpdateXml;
@@ -150,6 +151,12 @@ impl Sin {
         Ok(progress.ok())
     }
 
+    pub fn clone_to_partition_image(&self) -> anyhow::Result<BootImage> {
+        ensure!(self.prefix == "init_boot" || self.prefix == "boot");
+        ensure!(self.sparse_images.len() == 1);
+        Ok(BootImage::new(self.prefix.clone(), self.sparse_images[0].clone()))
+    }
+
     /// Attempts to write cms to device
     fn download_cms(&self, dev: &mut FastbootDevice) -> anyhow::Result<()> {
         info!("Downloading signature {}", self.prefix);
@@ -239,15 +246,13 @@ pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &mut Upd
     Ok(sins)
 }
 
-pub fn find_boot_image(sins: &Vec<Sin>) -> Option<&[u8]> {
+pub fn find_boot_image(sins: &Vec<Sin>) -> Option<&Sin> {
     sins.iter()
         .find_map(|s| (s.prefix == "init_boot")
-        .then_some(s.sparse_images.get(0).map(Vec::as_slice)))
-        .flatten()
+            .then(|| s))
         .or_else(|| sins.iter()
                         .find_map(|s| (s.prefix == "boot")
-                        .then_some(s.sparse_images.get(0).map(Vec::as_slice)))
-                        .flatten())
+                            .then(|| s)))
 }
 
 fn open_sin_archive(sin_path: &Path) -> anyhow::Result<Archive<Box<dyn Read>>> {

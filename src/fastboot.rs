@@ -113,6 +113,16 @@ impl FastbootDevice {
         bail!("Failed to find device! Check your USB connection and try again");
     }
 
+    pub fn open_from_info(info: DeviceInfo) -> anyhow::Result<Self> {
+        let device: Device = info.open().wait().with_context(|| format!("Failed to open device (VID: {VID}, PID: {PID})"))?;
+        let _interface: Interface = device.claim_interface(0).wait().context("On Windows you may need to install WinUSB as the driver for this device")?;
+
+        let reader = _interface.endpoint::<Bulk, In>(IN)?.reader(256).with_num_transfers(1).with_read_timeout(TEN_SEC);
+        let writer = _interface.endpoint::<Bulk, Out>(OUT)?.writer(0x20000).with_num_transfers(4).with_write_timeout(TEN_SEC);
+
+        Ok(Self { device, _interface, reader, writer, is_2021_or_newer: true })
+    }
+
     pub fn open() -> anyhow::Result<Self> {
         let info = Self::find_device()?;
 
@@ -129,7 +139,7 @@ impl FastbootDevice {
         self.device.speed()
     }
 
-    /* utility commands */
+    /* begin utility commands */
     #[cfg(test)]
     pub fn print_firmware_history(&mut self) -> anyhow::Result<()> {
         let history = self.command("Read-TA:2:2475").context("Failed to read firmware history")?;
@@ -142,7 +152,7 @@ impl FastbootDevice {
         Ok(info!("Rebooting."))
     }
 
-    pub fn reboot_system(&mut self) -> anyhow::Result<()> {
+    pub fn reboot_system(mut self) -> anyhow::Result<()> {
         self.command("continue").context("Failed to reboot to system!")?;
         Ok(println!("Rebooting to system."))
     }
@@ -168,6 +178,7 @@ impl FastbootDevice {
         self.command(format!("set_active:{slot}")).context("Failed to set active slot")?;
         Ok(println!("Set active slot to {slot}."))
     }
+    /* end of utility commands */
 
     pub fn getvar_u32(&mut self, cmd: &str) -> anyhow::Result<u32> {
         self.getvar(cmd)?.as_decimal()
