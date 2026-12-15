@@ -31,13 +31,31 @@ fn main() -> anyhow::Result<()> {
 
     let mut args: Vec<String> = std::env::args().collect();
 
-
     let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
         args.remove(i);
         true
     } else {
         false
     };
+
+    let magisk_apk: Option<String> = args.iter().position(|s| s == "--magisk")
+         .and_then(|i| {
+             args.remove(i);
+             match i < args.len() {
+                 true => Some(args.remove(i)),
+                 false => {
+                    warn!("Missing Magisk apk at argument index {}", i + 1);
+                    None
+                 }
+             }
+         })
+        .and_then(|magisk| {
+            if !cfg!(target_os = "linux") {
+                println!("--magisk flag is only supported on Linux");
+                return None;
+            }
+            Some(magisk)
+        });
 
     if args.len() < 2 {
         let e = anyhow!("Missing directory argument");
@@ -124,7 +142,20 @@ fn main() -> anyhow::Result<()> {
 
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
-    let boot_image = firmware.find_boot_image();
+
+    let boot_image = match magisk_apk {
+        Some(_) => match firmware.find_boot_image() {
+            Some(img) => {
+                let temp_dir = tempfile::tempdir()?;
+                Some((img.write_to_img(temp_dir.path())?, temp_dir))
+            }
+            None => {
+                warn!("Missing boot image .sin. Skipping Magisk patching");
+                None
+            }
+        }
+        None => None,
+    };
 
     if no_prompt {
         info!("Skipping user prompt");
@@ -139,15 +170,10 @@ fn main() -> anyhow::Result<()> {
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
-    if let Some(i) = args.iter().position(|s| s == "--magisk") {
-        if !cfg!(target_os = "linux") {
-            println!("--magisk flag is only supported on Linux");
-            return Ok(())
-        }
-
-        let magisk = args.get(i + 1).context("Missing Magisk apk at argument")?;
-        let mut boot_image = boot_image.context("Missing boot image .sin")?.clone_to_partition_image()?;
-        magisk::patch_image_with_apk(&mut boot_image, &Path::new(magisk))?;
+    if let Some(magisk) = magisk_apk && let Some((mut boot_image, temp_dir)) = boot_image {
+        println!("Patching boot image with {magisk}");
+        let magisk = Path::new(&magisk);
+        magisk::patch_image_with_apk(&mut boot_image, magisk, temp_dir.path())?;
         magisk::flash_image(&boot_image, other_slot)?;
     };
 

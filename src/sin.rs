@@ -1,5 +1,5 @@
+use crate::boot_image::PartitionImage;
 use crate::fastboot::{FastbootDevice, Header};
-use crate::boot_image::BootImage;
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
 use crate::xml::UpdateXml;
@@ -13,6 +13,7 @@ use rayon::iter::IndexedParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::ffi::CStr;
 use std::fs;
 use std::fs::File;
@@ -151,10 +152,13 @@ impl Sin {
         Ok(progress.ok())
     }
 
-    pub fn clone_to_partition_image(&self) -> anyhow::Result<BootImage> {
-        ensure!(self.prefix == "init_boot" || self.prefix == "boot");
-        ensure!(self.sparse_images.len() == 1);
-        Ok(BootImage::new(self.prefix.clone(), self.sparse_images[0].clone()))
+    pub fn write_to_img(&self, temp_dir: &Path) -> anyhow::Result<PartitionImage> {
+        ensure!(self.sparse_images.len() == 1, "Only non-sparse images are supported! This is likely a bug.");
+
+        let path = temp_dir.join(&self.prefix);
+        fs::write(&path, self.sparse_images[0].as_slice())?;
+
+        Ok(PartitionImage::from_path(self.prefix.clone(), path))
     }
 
     /// Attempts to write cms to device

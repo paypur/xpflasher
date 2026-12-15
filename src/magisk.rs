@@ -1,5 +1,5 @@
+use crate::boot_image::PartitionImage;
 use crate::fastboot::FastbootDevice;
-use crate::boot_image::BootImage;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
@@ -12,39 +12,36 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tempfile::TempDir;
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
 const MAGIC: &[u8; 8] = b"ANDROID!";
 
-pub fn patch_image_with_apk(img: &mut BootImage, apk: &Path) -> anyhow::Result<()> {
-    ensure!(img.img.starts_with(MAGIC), "Boot image doesn't start with magic prefix!");
+pub fn patch_image_with_apk(img: &mut PartitionImage, apk: &Path, temp_dir: &Path) -> anyhow::Result<()> {
+    // ensure!(img.file.starts_with(MAGIC), "Boot image doesn't start with magic prefix!");
 
-    let temp_dir = prepare_script(apk)?;
-
-    let img_path = temp_dir.path().join("boot.img");
-    fs::write(&img_path, &img.img)?;
+    let boot_patch = prepare_script(apk, temp_dir)?;
 
     wait_for_adb(Duration::from_secs(30))?;
-    let legacy_sar = adb_check_legacy_sar()?;
 
     let output = Command::new("sh")
-        .current_dir(temp_dir.path())
+        .current_dir(temp_dir)
         .env("BOOTMODE", "true")
-        .env("LEGACYSAR", legacy_sar.to_string())
-        .arg(temp_dir.path().join("boot_patch.sh"))
-        .arg(&img_path)
+        .env("LEGACYSAR", adb_check_legacy_sar()?.to_string())
+        .arg(boot_patch)
+        .arg(&img.path)
         .status()?;
     trace!("{:#}", output);
 
-    img.img = fs::read(temp_dir.path().join("new-boot.img"))?;
+    let patched_img = temp_dir.join("new-boot.img");
+    ensure!(patched_img.exists(), "Patched image doesn't exist");
+    img.path = patched_img;
 
     Ok(())
 }
 
-pub fn flash_image(img: &BootImage, target_slot: Slot) -> anyhow::Result<()> {
-    let output = Command::new("adb").arg("reboot").arg("fastboot").output()?;
+pub fn flash_image(img: &PartitionImage, target_slot: Slot) -> anyhow::Result<()> {
+    let output = Command::new("adb").args(["reboot", "fastboot"]).output()?;
     if !output.status.success() {
         bail!("Failed to reboot device to fastboot!");
     }
@@ -56,18 +53,16 @@ pub fn flash_image(img: &BootImage, target_slot: Slot) -> anyhow::Result<()> {
     dev.reboot_system()
 }
 
-fn prepare_script(apk: &Path) -> anyhow::Result<TempDir> {
-    let dir = tempfile::tempdir()?;
-
+fn prepare_script(apk: &Path, temp_dir: &Path) -> anyhow::Result<PathBuf> {
     let magisk_file = File::open(apk).with_context(|| format!("Failed to open {}", apk.display()))?;
     let mut zip = ZipArchive::new(BufReader::new(magisk_file))?;
 
-    let boot_patch = write_to_tmp(zip.by_name("assets/boot_patch.sh")?, dir.path(), "boot_patch.sh")?;
-    let util_functions = write_to_tmp(zip.by_name("assets/util_functions.sh")?, dir.path(), "util_functions.sh")?;
-    let magisk_boot = write_to_tmp(zip.by_name("lib/x86_64/libmagiskboot.so")?, dir.path(), "magiskboot")?;
-    let _init_ld = write_to_tmp(zip.by_name("lib/arm64-v8a/libinit-ld.so")?, dir.path(), "init-ld")?;
-    let _magisk = write_to_tmp(zip.by_name("lib/arm64-v8a/libmagisk.so")?, dir.path(), "magisk")?;
-    let _magisk_init = write_to_tmp(zip.by_name("lib/arm64-v8a/libmagiskinit.so")?, dir.path(), "magiskinit")?;
+    let boot_patch = write_to_tmp(zip.by_name("assets/boot_patch.sh")?, temp_dir, "boot_patch.sh")?;
+    let util_functions = write_to_tmp(zip.by_name("assets/util_functions.sh")?, temp_dir, "util_functions.sh")?;
+    let magisk_boot = write_to_tmp(zip.by_name("lib/x86_64/libmagiskboot.so")?, temp_dir, "magiskboot")?;
+    let _init_ld = write_to_tmp(zip.by_name("lib/arm64-v8a/libinit-ld.so")?, temp_dir, "init-ld")?;
+    let _magisk = write_to_tmp(zip.by_name("lib/arm64-v8a/libmagisk.so")?, temp_dir, "magisk")?;
+    let _magisk_init = write_to_tmp(zip.by_name("lib/arm64-v8a/libmagiskinit.so")?, temp_dir, "magiskinit")?;
 
     fs::set_permissions(&boot_patch, Permissions::from_mode(0o700))?;
     fs::set_permissions(&util_functions, Permissions::from_mode(0o700))?;
@@ -97,7 +92,7 @@ fn prepare_script(apk: &Path) -> anyhow::Result<TempDir> {
     //     trace!("\n{}", fs::read_to_string(&util_functions)?);
     // }
 
-    Ok(dir)
+    Ok(boot_patch)
 }
 
 fn write_to_tmp(mut zip: ZipFile<impl Read + Seek>, dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
