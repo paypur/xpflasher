@@ -5,4 +5,5 @@ target/
 tests/data/firmware/*
 
 perf.*
+*.apk
 *.txt
