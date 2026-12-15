@@ -3,7 +3,7 @@ use crate::fastboot::FastbootDevice;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::trace;
+use log::{log_enabled, trace, Level};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
@@ -70,7 +70,10 @@ fn prepare_script(apk: &Path, temp_dir: &Path) -> anyhow::Result<PathBuf> {
 
     let f = fs::read_to_string(&boot_patch)?
         .replacen("# Flags", "# Flags\nget_flags", 1)
-        .replace(r#"$BOOTMODE && [ -z "$PREINITDEVICE" ] && PREINITDEVICE=$(./magisk --preinit-device)"#, "");
+        .replace(
+            r#"PREINITDEVICE=$(./magisk --preinit-device)"#,
+            r#"PREINITDEVICE=$(adb push ./magisk /data/local/tmp/magisk >/dev/null && adb shell "chmod 700 /data/local/tmp/magisk && /data/local/tmp/magisk --preinit-device"; adb shell "rm -f /data/local/tmp/magisk")"#,
+        );
 
     fs::write(&boot_patch, f)?;
 
@@ -79,7 +82,11 @@ fn prepare_script(apk: &Path, temp_dir: &Path) -> anyhow::Result<PathBuf> {
 
     // if grep ' / ' /proc/mounts | grep -qv 'rootfs' || grep -q ' /system_root ' /proc/mounts; then
     let get_flags = Regex::new(r"if (grep .*);")?;
-    let f = get_flags.replace_all(&f, r#"if adb shell "$1";"#).to_string();
+    let mut f = get_flags.replace_all(&f, r#"if adb shell "$1";"#).to_string();
+
+    // doesn't seem to be used
+    f = f.replace("/sys/dev/block/*/uevent", "$(adb shell echo '/sys/dev/block/*/uevent')");
+    f = f.replace("echo /dev/block/$DEVNAME", r#"adb shell "echo /dev/block/$DEVNAME""#);
 
     // $(find /dev/block \( -type b -o -type c -o -type l \) -iname vbmeta_a | head -n 1)
     let find_block = Regex::new(r"\$\((find .*)\)")?;
@@ -87,10 +94,10 @@ fn prepare_script(apk: &Path, temp_dir: &Path) -> anyhow::Result<PathBuf> {
 
     fs::write(&util_functions, f)?;
 
-    // if log_enabled!(Level::Trace) {
-    //     trace!("\n{}", fs::read_to_string(&boot_patch)?);
-    //     trace!("\n{}", fs::read_to_string(&util_functions)?);
-    // }
+    if log_enabled!(Level::Trace) {
+        trace!("\n{}", fs::read_to_string(&boot_patch)?);
+        trace!("\n{}", fs::read_to_string(&util_functions)?);
+    }
 
     Ok(boot_patch)
 }
