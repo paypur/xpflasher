@@ -3,7 +3,7 @@ use crate::firmware::sin::Sin;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::{Level, info, log_enabled, trace, warn};
+use log::{log_enabled, trace, Level, warn};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
