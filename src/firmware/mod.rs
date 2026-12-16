@@ -1,6 +1,7 @@
-pub mod sin;
+mod sin;
 mod ta;
 mod xml;
+mod tests;
 
 use crate::fastboot::FastbootDevice;
 use crate::types::{ProgressBar, Slot};
@@ -68,7 +69,7 @@ impl Firmware {
     }
 
     /// Sorts sins by inactive slot, active slot, then unslotted
-    fn sort_sins(sins: &mut Vec<Sin>, inactive_slot: Slot, slots: &PartitionSlots) {
+    fn sort_sins(sins: &mut [Sin], inactive_slot: Slot, slots: &PartitionSlots) {
         sins.sort_by(|x, y| {
             match (slots.target_slot(x), slots.target_slot(y)) {
                 (Some(s_x), Some(s_y)) => {
