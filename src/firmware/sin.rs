@@ -1,6 +1,6 @@
 use crate::fastboot::{FastbootDevice, Header};
-use crate::firmware::partition_image::PartitionImage;
 use crate::firmware::xml::UpdateXml;
+use crate::magisk::BootImage;
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
 use anyhow::{Context, anyhow, ensure};
@@ -8,7 +8,7 @@ use cms::cert::x509::der::{Decode, Tag, Tagged};
 use cms::content_info::ContentInfo;
 use cms::signed_data::SignedData;
 use flate2::read::GzDecoder;
-use log::{debug, error, info};
+use log::{debug, info};
 use rayon::iter::IndexedParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
@@ -98,7 +98,7 @@ impl Sin {
         let parts = 1 + self.sparse_images.len() as u64;
         let text = match target_slot {
             None => prefix.to_owned(),
-            Some(slot)  => format!("{prefix} ({slot:#})"),
+            Some(slot) => format!("{prefix} ({slot:#})"),
         };
         let mut progress = ProgressBar::new(parts, text);
 
@@ -132,13 +132,13 @@ impl Sin {
         Ok(progress.ok())
     }
 
-    pub fn write_to_img(&self, temp_dir: &Path) -> anyhow::Result<PartitionImage> {
+    pub fn write_to_img(&self, temp_dir: &Path) -> anyhow::Result<BootImage> {
         ensure!(self.sparse_images.len() == 1, "Only non-sparse images are supported! This is likely a bug.");
 
         let path = temp_dir.join(&self.prefix);
         fs::write(&path, self.sparse_images[0].as_slice())?;
 
-        Ok(PartitionImage::from_path(self.prefix.clone(), path))
+        Ok(BootImage::new(self.prefix.clone(), path))
     }
 
     /// Attempts to write cms to device

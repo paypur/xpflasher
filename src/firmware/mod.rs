@@ -1,4 +1,3 @@
-pub mod partition_image;
 pub mod sin;
 mod ta;
 mod xml;
@@ -7,7 +6,7 @@ use crate::fastboot::FastbootDevice;
 use crate::types::{ProgressBar, Slot};
 use crate::utils::{is_connection_aborted, is_not_found};
 use anyhow::{Context, bail, ensure};
-use log::{error, info};
+use log::info;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use sin::Sin;
 use std::cmp::Ordering;

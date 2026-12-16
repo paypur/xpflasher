@@ -1,9 +1,8 @@
 use crate::fastboot::FastbootDevice;
-use crate::firmware::partition_image::PartitionImage;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::{Level, log_enabled, trace};
+use log::{info, log_enabled, trace, Level};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
@@ -17,7 +16,31 @@ use zip::read::ZipFile;
 
 const MAGIC: &[u8; 8] = b"ANDROID!";
 
-pub fn patch_image_with_apk(img: &mut PartitionImage, apk: &Path, temp_dir: &Path) -> anyhow::Result<()> {
+pub struct BootImage {
+    pub prefix: String,
+    pub path: PathBuf
+}
+
+impl BootImage {
+    pub fn new(prefix: String, path: PathBuf) -> Self {
+        Self { prefix, path: path.to_path_buf() }
+    }
+
+    fn flash(&self, dev: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
+        let prefix = self.prefix.as_str();
+
+        let vec = fs::read(&self.path)?;
+
+        info!("Flashing Boot Image {}", prefix);
+        dev.download(vec).with_context(|| format!("Failed to transfer {prefix}"))?;
+        dev.command(format!("erase:{prefix}_{target_slot}"))?;
+        dev.command(format!("flash:{prefix}_{target_slot}"))?;
+
+        Ok(())
+    }
+}
+
+pub fn patch_image_with_apk(img: &mut BootImage, apk: &Path, temp_dir: &Path) -> anyhow::Result<()> {
     // ensure!(img.file.starts_with(MAGIC), "Boot image doesn't start with magic prefix!");
 
     let boot_patch = prepare_script(apk, temp_dir)?;
@@ -40,7 +63,7 @@ pub fn patch_image_with_apk(img: &mut PartitionImage, apk: &Path, temp_dir: &Pat
     Ok(())
 }
 
-pub fn flash_image(img: &PartitionImage, target_slot: Slot) -> anyhow::Result<()> {
+pub fn flash_image(img: &BootImage, target_slot: Slot) -> anyhow::Result<()> {
     let output = Command::new("adb").args(["reboot", "fastboot"]).output()?;
     if !output.status.success() {
         bail!("Failed to reboot device to fastboot!");
