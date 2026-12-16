@@ -93,25 +93,10 @@ fn main() -> anyhow::Result<()> {
         bail!("Specified directory is probably not for this device!");
     }
 
-    // let _version = dev.getvar_string("version")?;
-    // let _version_bootloader = dev.getvar_string("version-bootloader")?;
-
     let version_baseband = dev.getvar_string("version-baseband")?;
     println!(" ↳ version-baseband: {}", version_baseband);
 
-    // let _serial_number = dev.getvar_string("serialno")?;
-    // let _is_secure = dev.getvar_string("secure")? == "yes";
     let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
-    // let _loader_version = dev.getvar_string("Loader-version")?;
-    // let _phone_id = dev.getvar_string("Phone-id")?;
-    // let _device_id = dev.getvar_string("Device-id")?;
-    // let _platform_id = dev.getvar_string("Platform-id")?;
-    // let _rooting_status = dev.getvar_string("Rooting-status")?;
-    // let _default_security = dev.getvar_string("Default-security")? == "ON";
-    // let _keystore_counter = dev.getvar_string("Keystore-counter")?;
-    // let _security_state = dev.getvar_string("Security-state")?;
-    // let _s1_root = dev.getvar_string("S1-root")?;
-    // let _sake_root = dev.getvar_string("Sake-root")?;
 
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
     let sector_count = dev.command("Get-ufs-info")
