@@ -56,7 +56,7 @@ impl Display for Slot {
                 Slot::A => console::style(Slot::A).red().bright(),
                 Slot::B => console::style(Slot::B).blue().bright()
             };
-            write!(f, "{}", s.to_string())
+            write!(f, "{s}")
         } else {
             write!(f, "{}", self.as_str())
         }
@@ -91,9 +91,9 @@ impl ByteVec {
         const NIBBLE_TO_HEX: fn(u8) -> char = |b: u8| -> char {
             debug_assert!(b < 0x10);
             (if b < 10 {
-                '0' as u8 + b
+                b'0' + b
             } else {
-                'A' as u8 + b - 10
+                b'A' + b - 10
             }) as char
         };
 
@@ -150,7 +150,7 @@ impl Debug for ByteVec {
 
 impl Display for ByteVec {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.data.iter().map(|&b| b as char).collect::<String>())
+        write!(f, "{}", self.data.iter().map(|&b| b as char).collect::<String>())
     }
 }
 

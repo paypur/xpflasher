@@ -7,7 +7,7 @@ use cms::cert::x509::der::{Decode, Tag, Tagged};
 use cms::content_info::ContentInfo;
 use cms::signed_data::SignedData;
 use flate2::read::GzDecoder;
-use log::{debug, error, info};
+use log::{debug, info};
 use rayon::iter::IndexedParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
@@ -34,8 +34,8 @@ impl Sin {
 
         let mut prefix = None;
         let other = path.to_string_lossy().contains("_other");
-        let mut cms = vec!();
-        let mut sparse_images = vec!();
+        let mut cms = vec![];
+        let mut sparse_images = vec![];
 
         for entry in open_sin_archive(path)?
             .entries()? {
@@ -89,7 +89,7 @@ impl Sin {
               })
     }
 
-    pub fn flash(&self, usb: &mut FastbootDevice, target_slot: Option<Slot>) -> anyhow::Result<()> {
+    pub fn flash(&self, dev: &mut FastbootDevice, target_slot: Option<Slot>) -> anyhow::Result<()> {
         let prefix = self.prefix.as_str();
 
         info!("Processing {}", prefix);
@@ -102,12 +102,12 @@ impl Sin {
         let mut progress = ProgressBar::new(parts, text);
 
         progress.step(|| {
-            self.download_cms(usb).context("Failed to flash cms")?;
+            self.download_cms(dev).context("Failed to flash cms")?;
 
             // include this in the step since downloading cms is so fast
             if !self.is_partition_image {
                 let erase_cmd = self.slot_command("erase", target_slot);
-                usb.command(erase_cmd).context("Failed to erase partition before flashing. Possible that command timed out")?;
+                dev.command(erase_cmd).context("Failed to erase partition before flashing. Possible that command timed out")?;
             }
 
             Ok::<(), anyhow::Error>(())
@@ -115,20 +115,21 @@ impl Sin {
 
         for (i, chunk) in self.sparse_images.iter().enumerate() {
             progress.suspend(|| info!("Downloading sparse chunk {prefix}.{i}"));
-            usb.download(chunk).with_context(|| format!("Failed to transfer {prefix}, chunk {i} of {parts}"))?;
+            dev.download(chunk).with_context(|| format!("Failed to transfer {prefix}, chunk {i} of {parts}"))?;
 
             if self.is_partition_image {
                 let cmd = prefix.replace("partitionimage_", "Repartition:");
-                usb.command(cmd).with_context(|| format!("Failed to repartition {prefix}, chunk {i} of {parts}"))?;
+                dev.command(cmd).with_context(|| format!("Failed to repartition {prefix}, chunk {i} of {parts}"))?;
             } else {
                 let flash_cmd = self.slot_command("flash", target_slot);
-                usb.command(flash_cmd).with_context(|| format!("Failed to flash {prefix}, chunk {i} of {parts}"))?;
+                dev.command(flash_cmd).with_context(|| format!("Failed to flash {prefix}, chunk {i} of {parts}"))?;
             }
 
             progress.inc();
         }
 
-        Ok(progress.ok())
+        progress.ok();
+        Ok(())
     }
 
     /// Attempts to write cms to device
@@ -179,14 +180,14 @@ impl Sin {
 
     /// Returns tar entry header name without the extension
     fn entry_prefix(entry: &Entry<Box<dyn Read>>) -> anyhow::Result<String> {
-        let path = Path::new(Self::entry_name(&entry)?).with_extension("");
+        let path = Path::new(Self::entry_name(entry)?).with_extension("");
         let str = path.to_str().context("Failed convert path back into string")?;
         Ok(str.to_owned())
     }
 
     /// Returns tar entry header name with only the extension
     fn entry_extension(entry: &Entry<Box<dyn Read>>) -> anyhow::Result<String> {
-        let path = Path::new(Self::entry_name(&entry)?);
+        let path = Path::new(Self::entry_name(entry)?);
         let str = path.extension().ok_or_else(|| anyhow!("Failed to find tar entry header name extension"))?
             .to_str().context("Failed convert path back into string")?;
         Ok(str.to_owned())
@@ -212,7 +213,7 @@ pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Re
 }
 
 pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>, update_xml: &mut UpdateXml) -> anyhow::Result<Vec<Sin>> {
-    let mut sins = vec!();
+    let mut sins = vec![];
 
     for path in paths {
         let osstr = path.file_name().context("Invalid file name")?;

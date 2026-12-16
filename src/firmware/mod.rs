@@ -65,11 +65,12 @@ impl Firmware {
         dev.exit_flash_mode()?;
         dev.sync()?;
         dev.set_active_slot(inactive_slot)?;
-        Ok(println!("\nFlashing complete!"))
+        println!("\nFlashing complete!");
+        Ok(())
     }
 
     /// Sorts sins by inactive slot, active slot, then unslotted
-    fn sort_sins(sins: &mut Vec<Sin>, inactive_slot: Slot, slots: &PartitionSlots) {
+    fn sort_sins(sins: &mut [Sin], inactive_slot: Slot, slots: &PartitionSlots) {
         sins.sort_by(|x, y| {
             match (slots.target_slot(x), slots.target_slot(y)) {
                 (Some(s_x), Some(s_y)) => {
@@ -184,7 +185,8 @@ impl UnvalidatedFirmware {
         // TODO: I should probably make the inner struct unvalidated as well
         all_sins.try_for_each(|s: &Sin| {
             s.validate()?;
-            Ok::<(), anyhow::Error>(bar.inc())
+            bar.inc();
+            Ok::<(), anyhow::Error>(())
         })?;
 
         bar.ok();

@@ -1,6 +1,5 @@
-use log::{Level, debug, log_enabled, trace};
+use log::{Level, log_enabled, trace};
 use nusb::Speed;
-use rayon::iter::split;
 use std::fmt::Write;
 use std::fs::DirEntry;
 use std::path::PathBuf;

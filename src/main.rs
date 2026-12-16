@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
     /* fastboot variables */
     let _max_download_size = dev.getvar_u32("max-download-size")?;
     let product = dev.getvar_string("product")?;
-    println!("↳ product: {}", product);
+    println!(" ↳ product: {}", product);
 
     // basic checks that these files are for the correct device
     if !fs::canonicalize(cwd)?
@@ -77,7 +77,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     let version_baseband = dev.getvar_string("version-baseband")?;
-    println!("↳ version-baseband: {}", version_baseband);
+    println!(" ↳ version-baseband: {}", version_baseband);
 
     let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
 
