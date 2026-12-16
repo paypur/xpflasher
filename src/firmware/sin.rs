@@ -1,6 +1,6 @@
-use crate::boot_image::PartitionImage;
 use crate::fastboot::{FastbootDevice, Header};
 use crate::firmware::xml::UpdateXml;
+use crate::magisk::PartitionImage;
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
 use anyhow::{Context, anyhow, ensure};

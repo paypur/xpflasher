@@ -11,7 +11,6 @@ use std::path::Path;
 mod fastboot;
 mod firmware;
 mod magisk;
-mod boot_image;
 mod types;
 mod utils;
 
