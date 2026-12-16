@@ -32,7 +32,7 @@ impl Firmware {
         UnvalidatedFirmware::from(dir, None, None).and_then(UnvalidatedFirmware::validate)
     }
 
-    pub fn flash(&self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
+    pub fn flash(self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
         match self.flash_inner(dev, other_slot) {
             Err(e) => {
                 if is_connection_aborted(&e) {
@@ -48,20 +48,20 @@ impl Firmware {
         }
     }
 
-    fn flash_inner(&self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
+    fn flash_inner(self, dev: &mut FastbootDevice, other_slot: Slot) -> anyhow::Result<()> {
         dev.enter_flash_mode()?;
         // partition just has to be first on 1VI, otherwise cause a bootloop
-        Self::flash_partitions(dev, &self.partitions, other_slot)?;
-        Self::flash_sins(dev, &self.sins, other_slot)?;
-        Self::flash_trim_areas(dev, &self.trim_areas)?;
-        Self::flash_boot(dev, &self.boot_config, other_slot)?;
+        Self::flash_partitions(dev, self.partitions, other_slot)?;
+        Self::flash_sins(dev, self.sins, other_slot)?;
+        Self::flash_trim_areas(dev, self.trim_areas)?;
+        Self::flash_boot(dev, self.boot_config, other_slot)?;
         dev.exit_flash_mode()?;
         dev.sync()?;
         dev.set_active_slot(other_slot)?;
         Ok(println!("\nFlashing complete!"))
     }
 
-    fn flash_partitions(dev: &mut FastbootDevice, partition: &Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
+    fn flash_partitions(dev: &mut FastbootDevice, partition: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing ./partition/").bold().italic().magenta());
 
         // failing here causes "your device is corrupted and cannot be trusted" error to appear on boot
@@ -72,7 +72,7 @@ impl Firmware {
         Ok(())
     }
 
-    fn flash_sins(dev: &mut FastbootDevice, sins: &Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
+    fn flash_sins(dev: &mut FastbootDevice, sins: Vec<Sin>, slot: Slot) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing *.sin").bold().italic().magenta());
 
         // can flash some sin files and still boot
@@ -83,7 +83,7 @@ impl Firmware {
         Ok(())
     }
 
-    fn flash_trim_areas(dev: &mut FastbootDevice, tas: &Vec<TrimArea>) -> anyhow::Result<()> {
+    fn flash_trim_areas(dev: &mut FastbootDevice, tas: Vec<TrimArea>) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing *.ta").bold().italic().magenta());
 
         // can flash only one ta at a time and still boot
@@ -94,7 +94,7 @@ impl Firmware {
         Ok(())
     }
 
-    fn flash_boot(dev: &mut FastbootDevice, boot: &BootConfiguration, slot: Slot) -> anyhow::Result<()> {
+    fn flash_boot(dev: &mut FastbootDevice, boot: BootConfiguration, slot: Slot) -> anyhow::Result<()> {
         println!("{}", console::style("Flashing ./boot/").bold().italic().magenta());
 
         boot.boot_config.flash(dev)?;
