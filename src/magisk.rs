@@ -1,9 +1,9 @@
-use crate::boot_image::PartitionImage;
 use crate::fastboot::FastbootDevice;
+use crate::firmware::partition_image::PartitionImage;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::{log_enabled, trace, Level};
+use log::{Level, log_enabled, trace};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};

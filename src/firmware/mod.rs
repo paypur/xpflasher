@@ -1,14 +1,18 @@
+pub mod partition_image;
+pub mod sin;
+mod ta;
+mod xml;
+
 use crate::fastboot::FastbootDevice;
-use crate::sin::Sin;
-use crate::ta::TrimArea;
 use crate::types::{ProgressBar, Slot};
 use crate::utils::{is_connection_aborted, is_not_found};
-use crate::xml::{BootConfiguration, UpdateXml};
-use crate::{sin, ta, xml};
 use anyhow::{Context, bail, ensure};
 use log::info;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use sin::Sin;
 use std::path::Path;
+use ta::TrimArea;
+use xml::{BootConfiguration, UpdateXml};
 
 pub struct Firmware {
     trim_areas: Vec<TrimArea>,

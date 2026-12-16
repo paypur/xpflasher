@@ -40,7 +40,7 @@ mod tests {
     use anyhow::Context;
     use paste::paste;
     use crate::firmware::Firmware;
-    use crate::sin::Sin;
+    use crate::firmware::sin::Sin;
     use crate::tests::test_consts::*;
     use crate::tests::test_utils::*;
     use crate::types::Slot;

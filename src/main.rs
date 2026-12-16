@@ -11,12 +11,8 @@ use std::path::Path;
 mod fastboot;
 mod firmware;
 mod magisk;
-mod boot_image;
-mod sin;
-mod ta;
 mod types;
 mod utils;
-mod xml;
 
 #[cfg(test)]
 mod tests;
