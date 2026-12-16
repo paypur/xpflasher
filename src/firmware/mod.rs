@@ -65,7 +65,8 @@ impl Firmware {
         dev.exit_flash_mode()?;
         dev.sync()?;
         dev.set_active_slot(inactive_slot)?;
-        Ok(println!("\nFlashing complete!"))
+        println!("\nFlashing complete!");
+        Ok(())
     }
 
     /// Sorts sins by inactive slot, active slot, then unslotted
@@ -188,7 +189,8 @@ impl UnvalidatedFirmware {
         // TODO: I should probably make the inner struct unvalidated as well
         all_sins.try_for_each(|s: &Sin| {
             s.validate()?;
-            Ok::<(), anyhow::Error>(bar.inc())
+            bar.inc();
+            Ok::<(), anyhow::Error>(())
         })?;
 
         bar.ok();

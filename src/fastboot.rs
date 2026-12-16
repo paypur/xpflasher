@@ -20,12 +20,6 @@ impl Response {
         Self { header, data }
     }
 
-    pub fn expect(self, header: Header, expected_data: ByteVec) -> anyhow::Result<ByteVec> {
-        let data = self.expect_header(header)?;
-        ensure!(expected_data == data, "Expected {expected_data}, received {data}!");
-        Ok(data)
-    }
-
     pub fn expect_header(self, expected: Header) -> anyhow::Result<ByteVec> {
         ensure!(expected == self.header, format!("Expected {expected} header, received {}: {}", self.header, self.data));
         Ok(self.data)
@@ -143,30 +137,35 @@ impl FastbootDevice {
     #[cfg(test)]
     pub fn print_firmware_history(&mut self) -> anyhow::Result<()> {
         let history = self.command("Read-TA:2:2475").context("Failed to read firmware history")?;
-        Ok(println!("{history}"))
+        println!("{history}");
+        Ok(())
     }
 
     #[cfg(test)]
     pub fn reboot(&mut self) -> anyhow::Result<()> {
         self.command("reboot").context("Failed to reboot!")?;
-        Ok(info!("Rebooting."))
+        info!("Rebooting.");
+        Ok(())
     }
 
     pub fn reboot_system(mut self) -> anyhow::Result<()> {
         self.command("continue").context("Failed to reboot to system!")?;
-        Ok(println!("Rebooting to system."))
+        println!("Rebooting to system.");
+        Ok(())
     }
 
     pub fn enter_flash_mode(&mut self) -> anyhow::Result<()> {
-        self.download(&[1u8])?;
+        self.download([1u8])?;
         self.command("Write-TA:2:10100").context("Failed to enter flash mode")?;
-        Ok(info!("Entered flash mode."))
+        info!("Entered flash mode.");
+        Ok(())
     }
 
     pub fn exit_flash_mode(&mut self) -> anyhow::Result<()> {
-        self.download(&[0u8])?;
+        self.download([0u8])?;
         self.command("Write-TA:2:10100").context("Failed to exit flash mode")?;
-        Ok(info!("Exited flash mode."))
+        info!("Exited flash mode.");
+        Ok(())
     }
 
     pub fn sync(&mut self) -> anyhow::Result<()> {
@@ -176,7 +175,8 @@ impl FastbootDevice {
 
     pub fn set_active_slot(&mut self, slot: Slot) -> anyhow::Result<()> {
         self.command(format!("set_active:{slot}")).context("Failed to set active slot")?;
-        Ok(println!("Set active slot to {slot:#}."))
+        println!("Set active slot to {slot:#}.");
+        Ok(())
     }
     /* end of utility commands */
 
@@ -198,7 +198,7 @@ impl FastbootDevice {
 
         || -> anyhow::Result<ByteVec> {
             match self.write_and_read(cmd)? {
-                Response { header: Header::Okay, data } => return Ok(data),
+                Response { header: Header::Okay, data } => Ok(data),
                 // For commands that require multiple reads to receive the actual data
                 // used by, Get-root-key-hash, Get-ufs-info, Read-TA:2:2475, and more
                 Response { header: Header::Data, data } => {

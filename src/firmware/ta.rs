@@ -99,21 +99,22 @@ impl TrimArea {
         }
     }
 
-    pub fn flash(&self, usb: &mut FastbootDevice) -> anyhow::Result<()> {
-        let mut progress = ProgressBar::new(self.units.len() as u64, format!("{}", self.name));
+    pub fn flash(&self, dev: &mut FastbootDevice) -> anyhow::Result<()> {
+        let mut progress = ProgressBar::new(self.units.len() as u64, self.name.to_owned());
 
         for unit in &self.units {
-            usb.download(&unit.data)?;
-            usb.command(format!("Write-TA:{}:{}", self.partition, unit.id))?;
+            dev.download(&unit.data)?;
+            dev.command(format!("Write-TA:{}:{}", self.partition, unit.id))?;
             progress.inc();
         }
 
-        Ok(progress.ok())
+        progress.ok();
+        Ok(())
     }
 }
 
 pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Result<Vec<TrimArea>> {
-    let mut tas = vec!();
+    let mut tas = vec![];
 
     for path in fs::read_dir(dir)?.filter_map(is_ta_file) {
         let osstr = path.file_name().context("Invalid file name")?;
@@ -132,9 +133,9 @@ pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Re
     Ok(tas)
 }
 
-fn parse_hex_string(mut split: core::str::Split<char>) -> anyhow::Result<Vec<u8>> {
+fn parse_hex_string(split: core::str::Split<char>) -> anyhow::Result<Vec<u8>> {
     let mut vec = Vec::new();
-    while let Some(str) = split.next() {
+    for str in split {
         ensure!(str.len() == 2, "Invalid hexadecimal byte: '{str}'");
         let byte = u8::from_str_radix(str, 16)?;
         vec.push(byte)

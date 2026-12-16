@@ -14,8 +14,6 @@ use std::time::Duration;
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
-const MAGIC: &[u8; 8] = b"ANDROID!";
-
 pub struct BootImage {
     pub prefix: String,
     pub path: PathBuf

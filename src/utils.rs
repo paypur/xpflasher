@@ -138,14 +138,11 @@ pub fn wait_for_fastboot(timeout: Duration) -> anyhow::Result<DeviceInfo> {
     let wait_on_device = async || -> anyhow::Result<DeviceInfo> {
         let watch = nusb::watch_devices()?;
         for event in futures_lite::stream::block_on(watch) {
-            match event {
-                HotplugEvent::Connected(d) => {
-                    debug!("Connected to hotplug {:#?}", d);
-                    if d.vendor_id() == 0x0FCE && d.product_id() == 0x0DDE {
-                        return Ok(d);
-                    };
-                },
-                _ => ()
+            if let HotplugEvent::Connected(di) = event {
+                debug!("Device hotplug {di:#?}");
+                if di.vendor_id() == 0x0FCE && di.product_id() == 0x0DDE {
+                    return Ok(di);
+                };
             }
         }
         bail!("Failed to find fastboot device!")
