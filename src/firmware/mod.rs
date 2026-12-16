@@ -1,6 +1,7 @@
-pub mod sin;
+mod sin;
 mod ta;
 mod xml;
+mod tests;
 
 use crate::fastboot::FastbootDevice;
 use crate::types::{ProgressBar, Slot};
