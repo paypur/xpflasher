@@ -1,7 +1,7 @@
-use crate::fastboot::{FastbootDevice, Header};
+use crate::fastboot::FastbootDevice;
+use crate::firmware::xml::UpdateXml;
 use crate::types::ProgressBar;
 use crate::utils::is_ta_file;
-use crate::xml::UpdateXml;
 use anyhow::{Context, ensure};
 use log::{debug, info};
 use std::ffi::OsStr;

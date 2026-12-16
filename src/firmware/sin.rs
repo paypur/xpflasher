@@ -1,7 +1,7 @@
 use crate::fastboot::{FastbootDevice, Header};
+use crate::firmware::xml::UpdateXml;
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
-use crate::xml::UpdateXml;
 use anyhow::{Context, anyhow, ensure};
 use cms::cert::x509::der::{Decode, Tag, Tagged};
 use cms::content_info::ContentInfo;
@@ -181,7 +181,6 @@ impl Sin {
         Ok(())
     }
 
-
     /// Returns tar entry header name
     fn entry_name<'a>(entry: &'a Entry<Box<dyn Read>>) -> anyhow::Result<&'a str> {
         let header = entry.header().as_ustar().ok_or_else(|| anyhow!("Failed to parse Tar Entry header as ustar"))?;
@@ -219,6 +218,7 @@ pub fn load_dir(dir: impl AsRef<Path>, update_xml: &mut UpdateXml) -> anyhow::Re
     let dir = fs::read_dir(&dir).with_context(|| format!("{}", dir.as_ref().display()))?;
     let sins = from_paths(dir.filter_map(is_sin_file), update_xml)?;
     info!("Found {} .sin files", sins.len());
+    debug!("{}", sins.iter().map(|s| s.prefix.clone()).collect::<Vec<_>>().join("\n"));
     Ok(sins)
 }
 

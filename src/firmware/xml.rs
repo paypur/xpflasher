@@ -1,10 +1,10 @@
-use crate::sin;
-use crate::sin::Sin;
-use crate::ta::TrimArea;
+use crate::firmware::sin;
+use crate::firmware::sin::Sin;
+use crate::firmware::ta::TrimArea;
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{info, trace};
 use regex_lite::Regex;
-use std::collections::{HashMap};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -32,8 +32,8 @@ pub struct BootConfiguration {
     pub _space_id: String,
     pub _name: String,
     pub _platform_id: Option<String>,
-    pub plf_root_hash: String,
-    pub hw_config_rev: String,
+    pub _plf_root_hash: String,
+    pub _hw_config_rev: String,
     pub boot_config: TrimArea,
     pub boot_images: Vec<Sin>,
 }
@@ -168,8 +168,8 @@ impl BootConfigurationBuilder {
             _space_id: self.space_id.ok_or_else(|| anyhow!("Missing space_id"))?,
             _name: self.name.ok_or_else(|| anyhow!("Missing name"))?,
             _platform_id: self.platform_id,
-            plf_root_hash: self.plf_root_hash.ok_or_else(|| anyhow!("Missing plf_root_hash"))?,
-            hw_config_rev: self.hw_config_rev.ok_or_else(|| anyhow!("Missing hw_config_rev"))?,
+            _plf_root_hash: self.plf_root_hash.ok_or_else(|| anyhow!("Missing plf_root_hash"))?,
+            _hw_config_rev: self.hw_config_rev.ok_or_else(|| anyhow!("Missing hw_config_rev"))?,
             boot_config: TrimArea::from_path(self.boot_config.ok_or_else(|| anyhow!("Missing boot_config"))?)?,
             boot_images: sin::from_paths(self.boot_images, update_xml)?, // we probably aren't skipping boot images, but just use it to be more correct
         })
@@ -203,7 +203,7 @@ pub fn partition_delivery_from_dir(dir: impl AsRef<Path>, partition_size: Option
                                  .and_then(|cap| cap.get(1))
                                  .map(|match_| match_.as_str().parse::<u64>())
                                  .transpose()?
-                                .is_some_and(|u| lun_size != u)
+                                 .is_some_and(|u| lun_size != u)
                         } else {
                             false
                         };
@@ -298,14 +298,8 @@ impl UpdateXml {
 
     pub fn check_no_unused_entries(&self) -> anyhow::Result<()> {
         let unused = self.map.iter()
-            .filter_map(|(file, count)| {
-                if *count == 0 {
-                    Some(file.as_str())
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
+                         .filter_map(|(file, count)| (*count == 0).then_some(file.as_str()))
+                         .collect::<Vec<_>>();
         ensure!(unused.is_empty(), "Unused entries in update.xml: {unused:?}");
         Ok(())
     }
@@ -323,8 +317,8 @@ impl UpdateXml {
 
 #[cfg(test)]
 mod tests {
+    use crate::firmware::xml::{BootConfiguration, UpdateXml};
     use crate::tests::test_consts::*;
-    use crate::xml::{BootConfiguration, UpdateXml};
 
     #[test]
     fn update_xml() {
@@ -350,8 +344,8 @@ mod tests {
 
         assert_eq!(_1vi._space_id, "8650-0001");
         assert_eq!(_1vi._name, "COMMERCIAL_002270E1");
-        assert!(_1vi.plf_root_hash.starts_with("2B9EB2535D4A1179B294D4D083F68D9D3DDC95164111B84157D8BE0169E35DE5C6F79EA6E1034FE3D7A684F3C5166250"));
-        assert_eq!(_1vi.hw_config_rev, "HWC_XGeneric_001");
+        assert!(_1vi._plf_root_hash.starts_with("2B9EB2535D4A1179B294D4D083F68D9D3DDC95164111B84157D8BE0169E35DE5C6F79EA6E1034FE3D7A684F3C5166250"));
+        assert_eq!(_1vi._hw_config_rev, "HWC_XGeneric_001");
         assert_eq!(_1vi.boot_config.name, "PDX245_XBootConfig_MiscTA");
         assert_eq!(_1vi.boot_images.iter().map(|sin| sin.prefix.as_str()).collect::<Vec<&str>>(), vec!["bootloader"]);
     }

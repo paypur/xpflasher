@@ -1,6 +1,6 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
-use crate::types::{Slot};
+use crate::types::Slot;
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
@@ -9,11 +9,8 @@ use std::fs;
 
 mod fastboot;
 mod firmware;
-mod sin;
-mod ta;
 mod types;
 mod utils;
-mod xml;
 
 #[cfg(test)]
 mod tests;
