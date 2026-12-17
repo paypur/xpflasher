@@ -1,5 +1,4 @@
-use anyhow::bail;
-use anyhow::Context;
+use anyhow::{Context, bail};
 use log::{Level, debug, log_enabled, trace};
 use nusb::hotplug::HotplugEvent;
 use nusb::{DeviceInfo, Speed};
@@ -153,4 +152,25 @@ pub fn wait_for_fastboot(timeout: Duration) -> anyhow::Result<DeviceInfo> {
     })
       .with_context(|| format!("Timed out waiting for fastboot device ({}s)", timeout.as_secs()))
       .flatten()
+}
+
+pub fn flag_from_args(args: &mut Vec<String>, flag: &str) -> bool {
+    if let Some(i) = args.iter().position(|s| s == flag) {
+        args.remove(i);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn flag_value_from_args(args: &mut Vec<String>, flag: &str) -> anyhow::Result<Option<String>> {
+    if let Some(i) = args.iter().position(|s| s == flag) {
+        args.remove(i);
+        if i >= args.len() {
+            bail!("Missing flag value at argument index {}", i + 1);
+        };
+        Ok(Some(args.remove(i)))
+    } else {
+        Ok(None)
+    }
 }

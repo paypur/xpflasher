@@ -6,7 +6,6 @@ use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
-use std::path::Path;
 
 mod fastboot;
 mod firmware;
@@ -27,31 +26,8 @@ fn main() -> anyhow::Result<()> {
 
     let mut args: Vec<String> = std::env::args().collect();
 
-    let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
-        args.remove(i);
-        true
-    } else {
-        false
-    };
-
-    let magisk_apk: Option<String> = args.iter().position(|s| s == "--magisk")
-         .and_then(|i| {
-             args.remove(i);
-             match i < args.len() {
-                 true => Some(args.remove(i)),
-                 false => {
-                    warn!("Missing Magisk apk at argument index {}", i + 1);
-                    None
-                 }
-             }
-         })
-        .and_then(|magisk| {
-            if !cfg!(target_os = "linux") {
-                println!("--magisk flag is only supported on Linux");
-                return None;
-            }
-            Some(magisk)
-        });
+    let no_prompt = utils::flag_from_args(&mut args, "--no-prompt");
+    let magisk_apk = magisk::apk_from_args(&mut args);
 
     if args.len() < 2 {
         let e = anyhow!("Missing directory argument");
@@ -74,15 +50,36 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let cwd = args[1].as_str();
-
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);
 
     /* fastboot variables */
     let _max_download_size = dev.getvar_u32("max-download-size")?;
-    let product = dev.getvar_string("product")?;
-    println!(" ↳ product: {}", product);
+    let product = dev.getvar_string("product").inspect(|s| println!(" ↳ product: {s}"))?;
+    let _version_baseband = dev.getvar_bool("version-baseband").inspect(|b| println!(" ↳ version-baseband: {b}"))?;
+    let secure = dev.getvar_bool("secure").inspect(|b| println!(" ↳ secure: {b}"))?;
+    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
+    let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
+    // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
+    let sector_count = dev.command("Get-ufs-info")
+                          .and_then(|info| ufs_sector_count(&info))
+                          .or_else(|e| {
+                              warn!("{e}");
+                              dev.command("Get-emmc-info")
+                                 .and_then(|info| emmc_sector_count(&info))
+                          })?;
+    let partition_size = sector_count * sector_size as u64 / 1024;
+    debug!("Partition size: {partition_size} KiB");
+
+    ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
+    let inactive_slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
+
+    match dev.getvar_u32("Battery") {
+        Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
+        Err(e) => warn!("{e}"),
+    }
+
+    let cwd = args[1].as_str();
 
     // basic checks that these files are for the correct device
     if !fs::canonicalize(cwd)?
@@ -93,49 +90,19 @@ fn main() -> anyhow::Result<()> {
         bail!("Specified directory is probably not for this device!");
     }
 
-    let version_baseband = dev.getvar_string("version-baseband")?;
-    println!(" ↳ version-baseband: {}", version_baseband);
-
-    let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
-
-    // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
-    let sector_count = dev.command("Get-ufs-info")
-                          .and_then(|info| ufs_sector_count(&info))
-                          .or_else(|e| {
-                              warn!("{e}");
-                              dev.command("Get-emmc-info")
-                                 .and_then(|info| emmc_sector_count(&info))
-                          })?;
-
-    let partition_size = sector_count * sector_size as u64 / 1024;
-    debug!("Partition size: {partition_size} KiB");
-
-    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
-
-    ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
-
-    let inactive_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
-
-    match dev.getvar_u32("Battery") {
-        Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
-        Err(e) => warn!("{e}"),
-    }
-
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
 
-    let boot_image = match magisk_apk {
-        Some(_) => match firmware.find_boot_image() {
-            Some(img) => {
-                let temp_dir = tempfile::tempdir()?;
-                Some((img.write_to_img(temp_dir.path())?, temp_dir))
-            }
-            None => {
-                warn!("Missing boot image .sin. Skipping Magisk patching");
-                None
-            }
+    let boot_image = match (&magisk_apk, firmware.find_boot_image()) {
+        (Some(_), Some(img)) => {
+            let temp_dir = tempfile::tempdir()?;
+            Some((img.write_to_img(temp_dir.path())?, temp_dir))
+        },
+        (None, _) => None,
+        (_, None) => {
+            warn!("Missing boot image .sin. Skipping Magisk patching");
+            None
         }
-        None => None,
     };
 
     if no_prompt {
@@ -152,10 +119,13 @@ fn main() -> anyhow::Result<()> {
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
     if let Some(magisk) = magisk_apk && let Some((mut boot_image, temp_dir)) = boot_image {
-        println!("Patching boot image with {magisk}");
-        let magisk = Path::new(&magisk);
-        magisk::patch_image_with_apk(&mut boot_image, magisk, temp_dir.path())?;
-        magisk::flash_image(&boot_image, inactive_slot)?;
+        if secure {
+            eprintln!("Bootloader is locked. Boot image can not be patched with Magisk!");
+        } else {
+            println!("Patching boot image with {}", magisk.display());
+            magisk::patch_image_with_apk(&mut boot_image, magisk.as_path(), temp_dir.path())?;
+            magisk::flash_image(&boot_image, inactive_slot)?;
+        }
     };
 
     Ok(())

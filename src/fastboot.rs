@@ -180,6 +180,10 @@ impl FastbootDevice {
     }
     /* end of utility commands */
 
+    pub fn getvar_bool(&mut self, cmd: &str) -> anyhow::Result<bool> {
+        Ok(self.getvar(cmd)? == b"yes")
+    }
+
     pub fn getvar_u32(&mut self, cmd: &str) -> anyhow::Result<u32> {
         self.getvar(cmd)?.as_decimal()
     }
