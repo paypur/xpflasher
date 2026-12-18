@@ -167,13 +167,13 @@ fn adb_check_legacy_sar() -> anyhow::Result<bool> {
 pub fn apk_from_args(args: &mut Vec<String>) -> Option<PathBuf> {
     const MAGISK: &str = "--magisk";
     let magisk = flag_value_from_args(args, MAGISK)
-        .inspect_err(|e| eprintln!("{e}"))
+        .inspect_err(|e| warn!("{e}"))
         .ok()
         .flatten()
         .map(PathBuf::from);
 
     if !cfg!(target_os = "linux") {
-        eprintln!("--magisk flag is only supported on Linux");
+        warn!("--magisk flag is only supported on Linux");
         return None;
     }
 

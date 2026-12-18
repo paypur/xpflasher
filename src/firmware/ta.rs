@@ -199,7 +199,7 @@ mod tests {
         const F: fn(anyhow::Result<TrimArea>) = |result: anyhow::Result<TrimArea>| {
             match result {
                 Ok(ta) => panic!("Failed to catch error:\n{ta:#?}"),
-                Err(e) => println!("{e:#}")
+                Err(e) => eprintln!("{e:#}")
             };
         };
 
