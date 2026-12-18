@@ -3,6 +3,7 @@ use crate::firmware::Firmware;
 use crate::types::Slot;
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
+use env_logger::Env;
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
@@ -16,12 +17,15 @@ mod utils;
 mod tests;
 
 fn main() -> anyhow::Result<()> {
+    let pkg_name = env!("CARGO_PKG_NAME");
+
     env_logger::builder()
+        .parse_env(Env::default().default_filter_or(format!("{}=warn", pkg_name)))
         .format_timestamp(None)
         // .format(|buf, record| writeln!(buf, "{}", record.args()))
         .init();
 
-    println!("{} v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+    println!("{pkg_name} v{}", env!("CARGO_PKG_VERSION"));
 
     let mut args: Vec<String> = std::env::args().collect();
 
@@ -130,7 +134,7 @@ fn check_usb_speed(dev: &FastbootDevice) {
             println!("Device connected at {data_rate} ({speed:?}).");
         } else {
             // seems like all phones (that we support) are at least USB 3.0
-            println!("Device connected at {data_rate} ({speed:?}), which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", Speed::Super);
+            warn!("Device connected at {data_rate} ({speed:?}), which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", Speed::Super);
         }
     } else {
         warn!("Device is connected, however its USB connection speed can not be read!");
