@@ -3,19 +3,17 @@ use crate::fastboot::FastbootDevice;
 use crate::types::Slot;
 use crate::utils::{flag_value_from_args, wait_for_adb};
 use anyhow::{Context, bail, ensure};
-use log::{Level, info, log_enabled, trace, warn};
+use log::{Level, debug, error, info, log_enabled, trace, warn};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
-use std::io::{BufReader, Read, Seek};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use zip::ZipArchive;
 use zip::read::ZipFile;
-
-const THIRTY_SEC: Duration = Duration::from_secs(30);
 
 pub struct BootImage {
     pub prefix: String,
@@ -46,16 +44,34 @@ pub fn patch_image_with_apk(img: &mut BootImage, apk: &Path, temp_dir: &Path) ->
 
     let boot_patch = prepare_script(apk, temp_dir)?;
 
-    wait_for_adb(THIRTY_SEC)?;
-
-    let output = Command::new("sh")
+    let mut child = Command::new("sh")
         .current_dir(temp_dir)
         .env("BOOTMODE", "true")
         .env("LEGACYSAR", adb_check_legacy_sar()?.to_string())
         .arg(boot_patch)
         .arg(&img.path)
-        .status()?;
-    trace!("{:#}", output);
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let out = child.stdout.take().expect("Failed to take stdout of child process");
+    let err = child.stderr.take().expect("Failed to take stderr of child process");
+
+    let handle = std::thread::spawn(move || {
+        for line in BufReader::new(err).lines() {
+            trace!("boot_patch.sh: {}", line.expect("Failed stderr of child process"));
+        }
+    });
+
+    for line in BufReader::new(out).lines() {
+        debug!("boot_patch.sh: {}", line?);
+    }
+
+    handle.join().unwrap();
+    let status = child.wait()?;
+    debug!("{:#}", status);
+
+    ensure!(status.success(), "Failed to patch image");
 
     let patched_img = temp_dir.join("new-boot.img");
     ensure!(patched_img.exists(), "Patched image doesn't exist");
@@ -70,7 +86,7 @@ pub fn flash_image(img: &BootImage, target_slot: Slot) -> anyhow::Result<()> {
         bail!("Failed to reboot device to fastboot!");
     }
 
-    let info = fastboot::wait_for_fastboot_device(THIRTY_SEC)?;
+    let info = fastboot::wait_for_fastboot_device(Duration::from_secs(30))?;
     let mut dev = FastbootDevice::open_from_info(info)?;
 
     img.flash(&mut dev, target_slot)?;

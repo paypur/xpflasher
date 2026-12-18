@@ -1,11 +1,12 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
 use crate::types::Slot;
-use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
+use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count, wait_for_adb};
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
+use std::time::Duration;
 
 mod fastboot;
 mod firmware;
@@ -123,6 +124,7 @@ fn main() -> anyhow::Result<()> {
             eprintln!("Bootloader is locked. Boot image can not be patched with Magisk!");
         } else {
             println!("Patching boot image with {}", magisk.display());
+            wait_for_adb(Duration::from_secs(30))?;
             magisk::patch_image_with_apk(&mut boot_image, magisk.as_path(), temp_dir.path())?;
             magisk::flash_image(&boot_image, inactive_slot)?;
         }
