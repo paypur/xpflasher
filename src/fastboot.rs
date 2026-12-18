@@ -2,6 +2,7 @@ use crate::types::{ByteVec, Slot};
 use crate::utils::trace_formatted_hex;
 use anyhow::{Context, bail, ensure};
 use log::{debug, info};
+use nusb::hotplug::HotplugEvent;
 use nusb::io::{EndpointRead, EndpointWrite};
 use nusb::transfer::{Bulk, In, Out};
 use nusb::{Device, DeviceInfo, Interface, MaybeFuture, Speed};
@@ -95,31 +96,12 @@ pub struct FastbootDevice {
 }
 
 impl FastbootDevice {
-    fn find_device() -> anyhow::Result<DeviceInfo> {
-        for info in nusb::list_devices().wait()? {
-            match (info.vendor_id(), info.product_id()) {
-                (VID, PID) => return Ok(info),
-                (VID, FASTBOOT_PID) | (FASTBOOT_VID, _) | (_, FASTBOOT_PID) =>
-                    bail!("Device should be connected via flash mode (green *), not fastboot! VID:0x{:04X} PID:0x{:04X}", info.vendor_id(), info.product_id()),
-                (_, _) => ()
-            }
-        }
-        bail!("Failed to find device! Check your USB connection and try again");
+    pub fn open() -> anyhow::Result<Self> {
+        let info = find_flashmode_device()?;
+        Self::open_from_info(info)
     }
 
     pub fn open_from_info(info: DeviceInfo) -> anyhow::Result<Self> {
-        let device: Device = info.open().wait().with_context(|| format!("Failed to open device (VID: {VID}, PID: {PID})"))?;
-        let _interface: Interface = device.claim_interface(0).wait().context("On Windows you may need to install WinUSB as the driver for this device")?;
-
-        let reader = _interface.endpoint::<Bulk, In>(IN)?.reader(256).with_num_transfers(1).with_read_timeout(TEN_SEC);
-        let writer = _interface.endpoint::<Bulk, Out>(OUT)?.writer(0x20000).with_num_transfers(4).with_write_timeout(TEN_SEC);
-
-        Ok(Self { device, _interface, reader, writer, is_2021_or_newer: true })
-    }
-
-    pub fn open() -> anyhow::Result<Self> {
-        let info = Self::find_device()?;
-
         let device: Device = info.open().wait().with_context(|| format!("Failed to open device (VID: {VID}, PID: {PID})"))?;
         let _interface: Interface = device.claim_interface(0).wait().context("On Windows you may need to install WinUSB as the driver for this device")?;
 
@@ -271,4 +253,46 @@ impl FastbootDevice {
 
         Ok(vec)
     }
+}
+
+pub fn find_flashmode_device() -> anyhow::Result<DeviceInfo> {
+    for info in nusb::list_devices().wait()? {
+        match (info.vendor_id(), info.product_id()) {
+            (VID, PID) => return Ok(info),
+            (VID, FASTBOOT_PID) | (FASTBOOT_VID, _) | (_, FASTBOOT_PID) =>
+                bail!("Device should be connected via flash mode (green *), not fastboot! VID:0x{:04X} PID:0x{:04X}", info.vendor_id(), info.product_id()),
+            (_, _) => ()
+        }
+    }
+    bail!("Failed to find device! Check your USB connection and try again");
+}
+
+pub fn is_fastboot_device(info: &DeviceInfo) -> bool {
+    info.interfaces().find(|ii| {
+        if let Some(str) = ii.interface_string() {
+            return str.starts_with("fastboot")
+        }
+        false
+    }).is_some()
+}
+
+pub fn wait_for_fastboot_device(timeout: Duration) -> anyhow::Result<DeviceInfo> {
+    let wait_on_device = async || -> anyhow::Result<DeviceInfo> {
+        let watch = nusb::watch_devices()?;
+        for event in futures_lite::stream::block_on(watch) {
+            if let HotplugEvent::Connected(info) = event {
+                debug!("Device hotplug {info:#?}");
+                if is_fastboot_device(&info) {
+                    return Ok(info);
+                };
+            }
+        }
+        bail!("Failed to find fastboot device!")
+    };
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        tokio::time::timeout(timeout, wait_on_device()).await
+    })
+      .with_context(|| format!("Timed out waiting for fastboot device ({}s)", timeout.as_secs()))
+      .flatten()
 }

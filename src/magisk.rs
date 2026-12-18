@@ -1,6 +1,7 @@
+use crate::fastboot;
 use crate::fastboot::FastbootDevice;
 use crate::types::Slot;
-use crate::utils::{flag_value_from_args, wait_for_adb, wait_for_fastboot};
+use crate::utils::{flag_value_from_args, wait_for_adb};
 use anyhow::{Context, bail, ensure};
 use log::{Level, info, log_enabled, trace, warn};
 use regex_lite::Regex;
@@ -13,6 +14,8 @@ use std::process::Command;
 use std::time::Duration;
 use zip::ZipArchive;
 use zip::read::ZipFile;
+
+const THIRTY_SEC: Duration = Duration::from_secs(30);
 
 pub struct BootImage {
     pub prefix: String,
@@ -43,7 +46,7 @@ pub fn patch_image_with_apk(img: &mut BootImage, apk: &Path, temp_dir: &Path) ->
 
     let boot_patch = prepare_script(apk, temp_dir)?;
 
-    wait_for_adb(Duration::from_secs(30))?;
+    wait_for_adb(THIRTY_SEC)?;
 
     let output = Command::new("sh")
         .current_dir(temp_dir)
@@ -67,7 +70,7 @@ pub fn flash_image(img: &BootImage, target_slot: Slot) -> anyhow::Result<()> {
         bail!("Failed to reboot device to fastboot!");
     }
 
-    let info = wait_for_fastboot(Duration::from_secs(30))?;
+    let info = fastboot::wait_for_fastboot_device(THIRTY_SEC)?;
     let mut dev = FastbootDevice::open_from_info(info)?;
 
     img.flash(&mut dev, target_slot)?;

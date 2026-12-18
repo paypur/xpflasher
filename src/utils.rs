@@ -133,27 +133,6 @@ pub fn wait_for_adb(timeout: Duration) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn wait_for_fastboot(timeout: Duration) -> anyhow::Result<DeviceInfo> {
-    let wait_on_device = async || -> anyhow::Result<DeviceInfo> {
-        let watch = nusb::watch_devices()?;
-        for event in futures_lite::stream::block_on(watch) {
-            if let HotplugEvent::Connected(di) = event {
-                debug!("Device hotplug {di:#?}");
-                if di.vendor_id() == 0x0FCE && di.product_id() == 0x0DDE {
-                    return Ok(di);
-                };
-            }
-        }
-        bail!("Failed to find fastboot device!")
-    };
-    let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async {
-        tokio::time::timeout(timeout, wait_on_device()).await
-    })
-      .with_context(|| format!("Timed out waiting for fastboot device ({}s)", timeout.as_secs()))
-      .flatten()
-}
-
 pub fn flag_from_args(args: &mut Vec<String>, flag: &str) -> bool {
     if let Some(i) = args.iter().position(|s| s == flag) {
         args.remove(i);
