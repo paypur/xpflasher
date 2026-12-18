@@ -1,7 +1,8 @@
+use crate::fastboot;
 use crate::fastboot::FastbootDevice;
 use crate::firmware::sin::Sin;
 use crate::types::Slot;
-use crate::utils::{flag_value_from_args, wait_for_adb, wait_for_fastboot};
+use crate::utils::{flag_value_from_args, wait_for_adb};
 use anyhow::{Context, bail, ensure};
 use log::{log_enabled, trace, Level, warn, info};
 use regex_lite::Regex;
@@ -81,7 +82,7 @@ pub fn flash_image(img: TempBootImage, target_slot: Slot) -> anyhow::Result<()> 
         bail!("Failed to reboot device to fastboot!");
     }
 
-    let info = wait_for_fastboot(Duration::from_secs(30))?;
+    let info = fastboot::wait_for_fastboot_device(Duration::from_secs(30))?;
     let mut dev = FastbootDevice::open_from_info(info)?;
 
     img.flash(&mut dev, target_slot)?;
