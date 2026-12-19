@@ -6,7 +6,7 @@ use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod fastboot;
 mod firmware;
@@ -34,11 +34,11 @@ fn main() -> anyhow::Result<()> {
         false
     };
 
-    let magisk_apk: Option<String> = args.iter().position(|s| s == "--magisk")
+    let magisk_apk = args.iter().position(|s| s == "--magisk")
          .and_then(|i| {
              args.remove(i);
              match i < args.len() {
-                 true => Some(args.remove(i)),
+                 true => Some(PathBuf::from(args.remove(i))),
                  false => {
                     warn!("Missing Magisk apk at argument index {}", i + 1);
                     None
@@ -73,8 +73,6 @@ fn main() -> anyhow::Result<()> {
             Err(e)
         }
     }
-
-    let cwd = args[1].as_str();
 
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);
@@ -118,20 +116,7 @@ fn main() -> anyhow::Result<()> {
 
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
-
-    let boot_image = match magisk_apk {
-        Some(_) => match firmware.find_boot_image() {
-            Some(img) => {
-                let temp_dir = tempfile::tempdir()?;
-                Some((img.write_to_img(temp_dir.path())?, temp_dir))
-            }
-            None => {
-                warn!("Missing boot image .sin. Skipping Magisk patching");
-                None
-            }
-        }
-        None => None,
-    };
+    let boot_image = magisk::create_temp_image(magisk_apk.as_ref(), firmware.find_boot_image())?;
 
     if no_prompt {
         info!("Skipping user prompt");
@@ -146,11 +131,10 @@ fn main() -> anyhow::Result<()> {
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
-    if let Some(magisk) = magisk_apk && let Some((mut boot_image, temp_dir)) = boot_image {
-        println!("Patching boot image with {magisk}");
-        let magisk = Path::new(&magisk);
-        magisk::patch_image_with_apk(&mut boot_image, magisk, temp_dir.path())?;
-        magisk::flash_image(&boot_image, inactive_slot)?;
+    if let Some(magisk) = magisk_apk && let Some(mut boot_image) = boot_image {
+        println!("Patching boot image with {}", magisk.display());
+        magisk::patch_image_with_apk(&mut boot_image, magisk.as_path())?;
+        magisk::flash_image(boot_image, inactive_slot)?;
     };
 
     Ok(())

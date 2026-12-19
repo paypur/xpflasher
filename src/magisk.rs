@@ -1,8 +1,9 @@
 use crate::fastboot::FastbootDevice;
+use crate::firmware::sin::Sin;
 use crate::types::Slot;
 use crate::utils::{wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::{info, log_enabled, trace, Level};
+use log::{Level, info, log_enabled, trace, warn};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
@@ -11,22 +12,25 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
+use tempfile::TempDir;
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
-const MAGIC: &[u8; 8] = b"ANDROID!";
-
-pub struct PartitionImage {
+pub struct TempBootImage {
     pub prefix: String,
+    pub temp_dir: TempDir,
     pub path: PathBuf
 }
 
-impl PartitionImage {
-    pub fn from_path(prefix: String, path: PathBuf) -> Self {
-        Self { prefix, path: path.to_path_buf() }
+impl TempBootImage {
+    pub fn new(prefix: String, img: &[u8]) -> anyhow::Result<Self> {
+        let temp_dir = TempDir::new()?;
+        let path = temp_dir.path().join(&prefix);
+        fs::write(&path, img)?;
+        Ok(Self { prefix, temp_dir, path })
     }
 
-    pub fn flash(&self, dev: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
+    fn flash(&self, dev: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
         let prefix = self.prefix.as_str();
 
         let vec = fs::read(&self.path)?;
@@ -40,9 +44,17 @@ impl PartitionImage {
     }
 }
 
-pub fn patch_image_with_apk(img: &mut PartitionImage, apk: &Path, temp_dir: &Path) -> anyhow::Result<()> {
-    // ensure!(img.file.starts_with(MAGIC), "Boot image doesn't start with magic prefix!");
+pub fn create_temp_image(magisk_apk: Option<&PathBuf>, img: Option<&Sin>) -> anyhow::Result<Option<TempBootImage>> {
+    if img.is_none() {
+        warn!("Missing boot image Sin. Skipping Magisk patching");
+    };
+    magisk_apk.zip(img)
+              .map(|(_, img)| img.write_temp_image())
+              .transpose()
+}
 
+pub fn patch_image_with_apk(img: &mut TempBootImage, apk: &Path) -> anyhow::Result<()> {
+    let temp_dir = img.temp_dir.path();
     let boot_patch = prepare_script(apk, temp_dir)?;
 
     wait_for_adb(Duration::from_secs(30))?;
@@ -63,7 +75,7 @@ pub fn patch_image_with_apk(img: &mut PartitionImage, apk: &Path, temp_dir: &Pat
     Ok(())
 }
 
-pub fn flash_image(img: &PartitionImage, target_slot: Slot) -> anyhow::Result<()> {
+pub fn flash_image(img: TempBootImage, target_slot: Slot) -> anyhow::Result<()> {
     let output = Command::new("adb").args(["reboot", "fastboot"]).output()?;
     if !output.status.success() {
         bail!("Failed to reboot device to fastboot!");
