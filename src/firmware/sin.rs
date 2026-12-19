@@ -1,6 +1,6 @@
 use crate::fastboot::{FastbootDevice, Header};
 use crate::firmware::xml::UpdateXml;
-use crate::magisk::BootImage;
+use crate::magisk::{TempBootImage};
 use crate::types::{ByteVec, ProgressBar, Slot};
 use crate::utils::*;
 use anyhow::{Context, anyhow, ensure};
@@ -133,13 +133,9 @@ impl Sin {
         Ok(())
     }
 
-    pub fn write_to_img(&self, temp_dir: &Path) -> anyhow::Result<BootImage> {
+    pub fn write_temp_image(&self) -> anyhow::Result<TempBootImage> {
         ensure!(self.sparse_images.len() == 1, "Only non-sparse images are supported! This is likely a bug.");
-
-        let path = temp_dir.join(&self.prefix);
-        fs::write(&path, self.sparse_images[0].as_slice())?;
-
-        Ok(BootImage::new(self.prefix.clone(), path))
+        TempBootImage::new(self.prefix.clone(), self.sparse_images[0].as_slice())
     }
 
     /// Attempts to write cms to device

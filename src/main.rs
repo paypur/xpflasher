@@ -3,11 +3,11 @@ use crate::firmware::Firmware;
 use crate::types::Slot;
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count, wait_for_adb};
 use anyhow::{Context, anyhow, bail, ensure};
+use env_logger::Env;
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
 use std::time::Duration;
-use env_logger::Env;
 
 mod fastboot;
 mod firmware;
@@ -97,18 +97,7 @@ fn main() -> anyhow::Result<()> {
 
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
-
-    let boot_image = match (&magisk_apk, firmware.find_boot_image()) {
-        (Some(_), Some(img)) => {
-            let temp_dir = tempfile::tempdir()?;
-            Some((img.write_to_img(temp_dir.path())?, temp_dir))
-        },
-        (None, _) => None,
-        (_, None) => {
-            warn!("Missing boot image .sin. Skipping Magisk patching");
-            None
-        }
-    };
+    let boot_image = magisk::create_temp_image(magisk_apk.as_ref(), firmware.find_boot_image())?;
 
     if no_prompt {
         info!("Skipping user prompt");
@@ -123,14 +112,14 @@ fn main() -> anyhow::Result<()> {
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
-    if let Some(magisk) = magisk_apk && let Some((mut boot_image, temp_dir)) = boot_image {
+    if let Some(magisk) = magisk_apk && let Some(mut boot_image) = boot_image {
         if secure {
             warn!("Bootloader is locked. Boot image can not be patched with Magisk!");
         } else {
             println!("Patching boot image with {}", magisk.display());
             wait_for_adb(Duration::from_secs(30))?;
-            magisk::patch_image_with_apk(&mut boot_image, magisk.as_path(), temp_dir.path())?;
-            magisk::flash_image(&boot_image, inactive_slot)?;
+            magisk::patch_image_with_apk(&mut boot_image, magisk.as_path())?;
+            magisk::flash_image(boot_image, inactive_slot)?;
         }
     };
 

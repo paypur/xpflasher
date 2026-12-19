@@ -1,4 +1,4 @@
-mod sin;
+pub mod sin;
 mod ta;
 mod xml;
 mod tests;
