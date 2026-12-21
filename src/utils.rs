@@ -1,4 +1,5 @@
 use anyhow::bail;
+use console::StyledObject;
 use log::{Level, log_enabled, trace};
 use nusb::Speed;
 use std::fmt::Write;
@@ -91,6 +92,10 @@ pub fn ufs_sector_count(ufs_info: &[u8]) -> anyhow::Result<u64> {
 pub fn emmc_sector_count(emmc_info: &[u8]) -> anyhow::Result<u64> {
     // debug!("{}", formatted_hex("EMMC", emmc_info));
     Ok(u32::from_be_bytes(emmc_info[0xd4..0xd8].try_into()?) as u64)
+}
+
+pub fn style_header(text: &str) -> StyledObject<&str> {
+    console::style(text).bold()
 }
 
 pub fn is_connection_aborted(error: &anyhow::Error) -> bool {

@@ -1,7 +1,7 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
-use crate::types::{FirmwareVersion, Slot};
-use crate::utils::{emmc_sector_count, flag_from_args, speed_as_data_rate, ufs_sector_count};
+use crate::types::{CliStyle, FirmwareVersion, Slot};
+use crate::utils::{emmc_sector_count, flag_from_args, speed_as_data_rate, style_header, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use env_logger::Env;
 use log::{debug, info, warn};
@@ -59,14 +59,11 @@ fn main() -> anyhow::Result<()> {
 
     /* fastboot variables */
     let _max_download_size = dev.getvar_u32("max-download-size")?;
-    let product = dev.getvar_string("product")?;
-    println!(" ↳ product: {}", product);
-
-    let version_baseband = dev.getvar_string("version-baseband")?;
-    println!(" ↳ version-baseband: {}", version_baseband);
-
+    let product = dev.getvar_string("product").inspect(|s| println!(" ↳ product: {s}"))?;
+    let version_baseband = dev.getvar_string("version-baseband").inspect(|s| println!(" ↳ version-baseband: {s}"))?;
+    let secure = dev.getvar_bool("secure").inspect(|b| println!(" ↳ secure: {}", b.style()))?;
+    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
     let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
-
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
     let sector_count = dev.command("Get-ufs-info")
                           .and_then(|info| ufs_sector_count(&info))
@@ -75,18 +72,16 @@ fn main() -> anyhow::Result<()> {
                               dev.command("Get-emmc-info")
                                  .and_then(|info| emmc_sector_count(&info))
                           })?;
-
     let partition_size = sector_count * sector_size as u64 / 1024;
     debug!("Partition size: {partition_size} KiB");
 
-    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
-
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 
-    let _current_slot = dev.getvar_string("current-slot").inspect(|s| println!(" ↳ current-slot: {}", s))?;
+    let _current_slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?).inspect(|s| println!(" ↳ current-slot: {s:#}"))?;
 
     match dev.getvar_u32("Battery") {
-        Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
+        Ok(b) if b < 15 => bail!("Battery level is too low ({b} < 15). Charge your device before flashing!"),
+        Ok(b) => println!(" ↳ battery: {}%", b.style()),
         Err(e) => warn!("{e}"),
     }
 
@@ -101,6 +96,7 @@ fn main() -> anyhow::Result<()> {
     ensure!(dir_name.contains(&product), "Specified directory is probably not for this device!");
 
     /* parsing and validation */
+    println!("\n{} {}", style_header("Loading firmware from"), console::style(fs::canonicalize(cwd)?.display()).italic());
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
 
     // firmware version can also be found in the system or super image,
@@ -118,6 +114,7 @@ fn main() -> anyhow::Result<()> {
 
     if no_prompt {
         info!("Skipping user prompt");
+        println!();
     } else {
         print!("Press {} to continue ...", console::style("ENTER").italic());
         stdout().flush()?;
@@ -143,10 +140,10 @@ fn check_usb_speed(dev: &FastbootDevice) {
     if let Some(speed) = dev.speed() {
         let data_rate = speed_as_data_rate(speed);
         if speed >= Speed::Super {
-            println!("Device connected at {data_rate} ({speed:?}).");
+            println!("Device connected at {}.", console::style(format!("{data_rate} ({speed:?})")).green());
         } else {
             // seems like all phones (that we support) are at least USB 3.0
-            warn!("Device connected at {data_rate} ({speed:?}), which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", Speed::Super);
+            warn!("Device connected at {}, which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", console::style(format!("{data_rate} ({speed:?})")).yellow(), Speed::Super);
         }
     } else {
         warn!("Device is connected, however its USB connection speed can not be read!");
