@@ -1,12 +1,14 @@
+use crate::types;
 use anyhow::{Context, bail};
+use console::StyledObject;
 use log::{Level, debug, log_enabled, trace};
-use nusb::hotplug::HotplugEvent;
-use nusb::{DeviceInfo, Speed};
+use nusb::Speed;
 use std::fmt::Write;
 use std::fs::DirEntry;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use regex_lite::Regex;
 
 pub fn trace_formatted_hex(message: &str, buffer: &[u8]) {
     if log_enabled!(Level::Trace) {
@@ -96,6 +98,10 @@ pub fn emmc_sector_count(emmc_info: &[u8]) -> anyhow::Result<u64> {
     Ok(u32::from_be_bytes(emmc_info[0xd4..0xd8].try_into()?) as u64)
 }
 
+pub fn style_header(text: &str) -> StyledObject<&str> {
+    console::style(text).bold()
+}
+
 pub fn is_connection_aborted(error: &anyhow::Error) -> bool {
     error.chain()
          .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
@@ -109,6 +115,8 @@ pub fn is_not_found(error: &anyhow::Error) -> bool {
 }
 
 pub fn wait_for_adb(timeout: Duration) -> anyhow::Result<()> {
+    let spinner = types::ProgressBar::new(0, "Waiting for adb connection...");
+
     let mut adb = Command::new("adb")
         .arg("wait-for-device")
         .spawn()?;
@@ -129,6 +137,7 @@ pub fn wait_for_adb(timeout: Duration) -> anyhow::Result<()> {
         std::thread::sleep(Duration::from_millis(100));
     }
 
+    spinner.ok();
     debug!("Waited {:.1}s for adb device", start.elapsed().as_secs_f32());
     Ok(())
 }

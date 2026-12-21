@@ -5,7 +5,7 @@ mod tests;
 
 use crate::fastboot::FastbootDevice;
 use crate::types::{ProgressBar, Slot};
-use crate::utils::{is_connection_aborted, is_not_found};
+use crate::utils::{is_connection_aborted, is_not_found, style_header};
 use anyhow::{Context, bail, ensure};
 use log::info;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
@@ -35,7 +35,6 @@ impl Firmware {
     }
 
     pub fn flash(self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
-        println!("Flashing to inactive slot {inactive_slot:#}");
         match self.flash_inner(dev, inactive_slot) {
             Err(e) => {
                 if is_connection_aborted(&e) {
@@ -52,6 +51,7 @@ impl Firmware {
     }
 
     fn flash_inner(mut self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
+        println!("Targeting inactive slot {inactive_slot:#}.\n");
         dev.enter_flash_mode()?;
         // partition just has to be first on 1VI, otherwise causes a bootloop
         Self::flash_partitions(dev, self.partitions)?;
@@ -62,10 +62,13 @@ impl Firmware {
         Self::flash_sins(dev, self.sins, &slots)?;
         Self::flash_trim_areas(dev, self.trim_areas)?;
         Self::flash_boot(dev, self.boot_config, &slots)?;
+        println!();
+
         dev.exit_flash_mode()?;
         dev.sync()?;
         dev.set_active_slot(inactive_slot)?;
-        println!("\nFlashing complete!");
+
+        println!("Flashing complete!");
         Ok(())
     }
 
@@ -90,7 +93,7 @@ impl Firmware {
     }
 
     fn flash_partitions(dev: &mut FastbootDevice, partition: Vec<Sin>) -> anyhow::Result<()> {
-        println!("{}", console::style("Flashing ./partition/").bold().italic().magenta());
+        println!("{} [{}]", style_header("Flashing partition tables"), partition.len());
 
         // failing here causes "your device is corrupted and cannot be trusted" error to appear on boot
         for sin in partition {
@@ -101,7 +104,7 @@ impl Firmware {
     }
 
     fn flash_sins(dev: &mut FastbootDevice, sins: Vec<Sin>, slots: &PartitionSlots) -> anyhow::Result<()> {
-        println!("{}", console::style("Flashing *.sin").bold().italic().magenta());
+        println!("{} [{}]", style_header("Flashing partition images"), sins.len());
 
         // can flash some sin files and still boot
         for sin in sins {
@@ -112,7 +115,7 @@ impl Firmware {
     }
 
     fn flash_trim_areas(dev: &mut FastbootDevice, tas: Vec<TrimArea>) -> anyhow::Result<()> {
-        println!("{}", console::style("Flashing *.ta").bold().italic().magenta());
+        println!("{} [{}]", style_header("Flashing trim areas"), tas.len());
 
         // can flash only one ta at a time and still boot
         for ta in tas {
@@ -123,7 +126,7 @@ impl Firmware {
     }
 
     fn flash_boot(dev: &mut FastbootDevice, boot: BootConfiguration, slots: &PartitionSlots) -> anyhow::Result<()> {
-        println!("{}", console::style("Flashing ./boot/").bold().italic().magenta());
+        println!("{}", style_header("Flashing bootloader"));
 
         boot.boot_config.flash(dev)?;
 
@@ -152,7 +155,7 @@ impl UnvalidatedFirmware {
     /// Parse and validate firmware files contained in `dir`
     fn from(dir: impl AsRef<Path>, root_key_hash: Option<&str>, partition_size: Option<u64>) -> anyhow::Result<UnvalidatedFirmware> {
         let dir = dir.as_ref();
-        let mut bar = ProgressBar::new(4, "Parsing firmware files");
+        let mut bar = ProgressBar::new(4, "Parsing files");
 
         let mut update_xml = UpdateXml::from_dir(dir)?;
 
@@ -184,7 +187,7 @@ impl UnvalidatedFirmware {
 
         /* sins */
         let all_sins = self.all_sins_par_iter();
-        let mut bar = ProgressBar::new(all_sins.len() as u64, "Validating firmware files");
+        let bar = ProgressBar::new(all_sins.len() as u64, "Validating files");
 
         // TODO: I should probably make the inner struct unvalidated as well
         all_sins.try_for_each(|s: &Sin| {

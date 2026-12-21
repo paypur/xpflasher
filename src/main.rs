@@ -1,12 +1,15 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
-use crate::types::Slot;
-use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count, wait_for_adb};
+use crate::types::{CliStyle, Slot};
+use crate::utils::{emmc_sector_count, speed_as_data_rate, style_header, ufs_sector_count, wait_for_adb};
 use anyhow::{Context, anyhow, bail, ensure};
+use console::StyledObject;
 use env_logger::Env;
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
+use std::io::{Write, stdout};
+use std::path::Path;
 use std::time::Duration;
 
 mod fastboot;
@@ -59,10 +62,25 @@ fn main() -> anyhow::Result<()> {
     check_usb_speed(&dev);
 
     /* fastboot variables */
-    let _max_download_size = dev.getvar_u32("max-download-size")?;
+    let _max_download_size = dev.getvar_u32("max-download-size").inspect(|v| println!(" ↳ max-download-size: {}", v.style()))?;
     let product = dev.getvar_string("product").inspect(|s| println!(" ↳ product: {s}"))?;
-    let _version_baseband = dev.getvar_bool("version-baseband").inspect(|b| println!(" ↳ version-baseband: {b}"))?;
-    let secure = dev.getvar_bool("secure").inspect(|b| println!(" ↳ secure: {b}"))?;
+    let version_baseband = dev.getvar_string("version-baseband").inspect(|s| println!(" ↳ version-baseband: {s}"))?;
+    let secure = dev.getvar_bool("secure").inspect(|v| println!(" ↳ secure: {}", v.style()))?;
+
+    if let Ok(battery) = dev.getvar_u32("Battery") {
+        let percent = if battery > 50 {
+            console::style(format!("{battery}%")).green()
+        } else if battery >= 15 {
+            console::style(format!("{battery}%")).yellow()
+        } else {
+            console::style(format!("{battery}%")).red()
+        };
+        println!(" ↳ battery: {percent}");
+        if battery < 15 {
+            bail!("Battery level is too low ({battery} < 15). Charge your device before flashing!");
+        }
+    }
+
     let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
     let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
@@ -77,12 +95,13 @@ fn main() -> anyhow::Result<()> {
     debug!("Partition size: {partition_size} KiB");
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
-    let inactive_slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
+    let current_slot: Slot = dev.getvar_string("current-slot")?.try_into().inspect(|s| println!(" ↳ current-slot: {s:#}"))?;
+    let inactive_slot = current_slot.other();
 
-    match dev.getvar_u32("Battery") {
-        Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
-        Err(e) => warn!("{e}"),
-    }
+    let _ = dev.getvar_bool("slot-successful:a").inspect(|v| println!(" ↳ slot-successful:a: {}", v.style()))?;
+    let _ = dev.getvar_bool("slot-successful:b").inspect(|v| println!(" ↳ slot-successful:b: {}", v.style()))?;
+    let _ = dev.getvar_bool("slot-unbootable:a").inspect(|v| println!(" ↳ slot-unbootable:a: {}", v.style()))?;
+    let _ = dev.getvar_bool("slot-unbootable:b").inspect(|v| println!(" ↳ slot-unbootable:b: {}", v.style()))?;
 
     let cwd = args[1].as_str();
 
@@ -96,20 +115,21 @@ fn main() -> anyhow::Result<()> {
     }
 
     /* parsing and validation */
+    println!("\n{} {}", style_header("Loading firmware from"), console::style(fs::canonicalize(cwd)?.display()).italic());
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
     let boot_image = magisk::create_temp_image(magisk_apk.as_ref(), firmware.find_boot_image())?;
 
     if no_prompt {
         info!("Skipping user prompt");
     } else {
-        println!("Ready to flash device, press ENTER to continue ...");
+        print!("\nReady to flash device, press {} to continue ...", console::style("ENTER").italic());
+        stdout().flush()?;
         pause();
     }
 
     /* flashing */
     firmware.flash(&mut dev, inactive_slot)?;
 
-    // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
     if let Some(magisk) = magisk_apk && let Some(mut boot_image) = boot_image {
@@ -135,10 +155,10 @@ fn check_usb_speed(dev: &FastbootDevice) {
     if let Some(speed) = dev.speed() {
         let data_rate = speed_as_data_rate(speed);
         if speed >= Speed::Super {
-            println!("Device connected at {data_rate} ({speed:?}).");
+            println!("Device connected at {}.", console::style(format!("{data_rate} ({speed:?})")).green());
         } else {
             // seems like all phones (that we support) are at least USB 3.0
-            warn!("Device connected at {data_rate} ({speed:?}), which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", Speed::Super);
+            warn!("Device connected at {}, which is slower than the device supports. Consider switching to at least a USB 3.0 ({:?}) connection to improve flashing speeds.", console::style(format!("{data_rate} ({speed:?})")).yellow(), Speed::Super);
         }
     } else {
         warn!("Device is connected, however its USB connection speed can not be read!");

@@ -98,7 +98,7 @@ impl Sin {
         let parts = 1 + self.sparse_images.len() as u64;
         let text = match target_slot {
             None => prefix.to_owned(),
-            Some(slot) => format!("{prefix} ({slot:#})"),
+            Some(slot) => format!("{prefix} {}{slot:#}{}", console::style("(").dim(), console::style(")").dim()),
         };
         let mut progress = ProgressBar::new(parts, text);
 

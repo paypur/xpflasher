@@ -1,9 +1,10 @@
 use crate::utils::formatted_ascii;
 use anyhow::{Context, Result, anyhow};
+use console::StyledObject;
 use derive_more::{AsRef, Deref, DerefMut};
 use indicatif::{ProgressFinish, ProgressStyle};
 use std::borrow::Cow;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::{Debug, Display, Formatter, Write};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -53,8 +54,8 @@ impl Display for Slot {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         if f.alternate() {
             let s = match self {
-                Slot::A => console::style(Slot::A).red().bright(),
-                Slot::B => console::style(Slot::B).blue().bright()
+                Slot::A => console::style(self.as_str().to_uppercase()).red().bright(),
+                Slot::B => console::style(self.as_str().to_uppercase()).blue().bright()
             };
             write!(f, "{s}")
         } else {
@@ -164,7 +165,7 @@ impl<T> PartialEq<T> for ByteVec
 }
 
 
-const PREFIX_LEN: usize = 40;
+const MESSAGE_LEN: usize = 50;
 
 #[derive(Clone)]
 pub struct ProgressBar {
@@ -177,30 +178,26 @@ impl ProgressBar {
             return Self::hidden();
         }
 
-        // spinner is just a space after finishing
-        let template = format!(" {{spinner}} {{prefix:<{PREFIX_LEN}}} {{elapsed_ms:>5.yellow}} [{{bar:30.cyan/blue}}] {{percent:>2}}%");
+        let template = if parts == 0 {
+            " {spinner} {msg} {elapsed_ms:>5.yellow}"
+        } else {
+            " {spinner} {msg} {elapsed_ms:>5.yellow} [{bar:20.cyan/blue}] {percent:>2}%"
+        };
 
-        let mut prefix = text.into();
-        prefix.truncate(PREFIX_LEN);
+        let text = text.into();
+        let truncated = console::truncate_str(&text, MESSAGE_LEN, "...");
+        let message = console::pad_str(&truncated, MESSAGE_LEN, console::Alignment::Left, None).into_owned();
 
-        let style = ProgressStyle::with_template(template.as_str()).unwrap().progress_chars("#*-")
-            .with_key("elapsed_ms", |state: &indicatif::ProgressState, w: &mut dyn std::fmt::Write| {
-                let ms = state.elapsed().as_millis();
-                if ms > 1000 {
-                    let s = ms / 1000;
-                    let ds = (ms / 100) % 10;
-                    write!(w, "{s}.{ds}s").unwrap();
-                } else {
-                    write!(w, "{ms}ms").unwrap();
-                }
-            });
+        let style = ProgressStyle::with_template(template).unwrap().progress_chars("#*-")
+                                                          .with_key("elapsed_ms", |state: &indicatif::ProgressState, w: &mut dyn Write| {
+                                                              w.write_str(Self::format_elapsed_ms(state.elapsed()).as_str()).unwrap()
+                                                          });
 
         let bar = indicatif::ProgressBar::new(parts)
             .with_style(style)
-            .with_prefix(prefix)
-            .with_finish(ProgressFinish::AbandonWithMessage(Cow::Owned(console::style("✗").red().bright().to_string())));
+            .with_message(message);
 
-        bar.enable_steady_tick(Duration::from_millis(50));
+        bar.enable_steady_tick(Duration::from_millis(100));
 
         Self { bar }
     }
@@ -223,20 +220,48 @@ impl ProgressBar {
         self.bar.suspend(f)
     }
 
-    pub fn ok(&mut self) {
-        self.set_finished_style();
-        self.bar.finish_with_message(console::style("✔").green().bright().to_string());
+    pub fn ok(self) {
+        self.bar.finish_and_clear();
+        println!(" {} {} {:>5}", console::style("✔").green().bright(), self.bar.message(), console::style(Self::format_elapsed_ms(self.bar.elapsed())).yellow());
     }
 
-    fn set_finished_style(&mut self) {
-        self.bar.set_style(self.bar.style().template(" {msg} {prefix:<40} {elapsed_ms:>5.yellow}").unwrap());
+    fn format_elapsed_ms(elapsed: Duration) -> String {
+        let ms = elapsed.as_millis();
+        if ms >= 1000 {
+            let s = ms / 1000;
+            let ds = (ms / 100) % 10;
+            format!("{s}.{ds}s")
+        } else {
+            format!("{ms}ms")
+        }
     }
 }
 
 impl Drop for ProgressBar {
     fn drop(&mut self) {
         if !self.bar.is_finished() {
-            self.set_finished_style();
+            self.bar.finish_and_clear();
+            eprintln!(" {} {} {:>5}", console::style("✗").red().bright(), self.bar.message(), console::style(Self::format_elapsed_ms(self.bar.elapsed())).yellow());
+        }
+    }
+}
+
+pub trait CliStyle: Sized + Copy {
+    fn style(&self) -> StyledObject<Self>;
+}
+
+impl CliStyle for u32 {
+    fn style(&self) -> StyledObject<Self> {
+        console::style((*self).into()).cyan()
+    }
+}
+
+impl CliStyle for bool {
+    fn style(&self) -> StyledObject<Self> {
+        if *self {
+            console::style(*self).green()
+        } else {
+            console::style(*self).red()
         }
     }
 }

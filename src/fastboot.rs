@@ -264,7 +264,7 @@ pub fn find_flashmode_device() -> anyhow::Result<DeviceInfo> {
             (_, _) => ()
         }
     }
-    bail!("Failed to find device! Check your USB connection and try again");
+    bail!("Failed to find device! Check your USB connection and try again.");
 }
 
 pub fn is_fastboot_device(info: &DeviceInfo) -> bool {
