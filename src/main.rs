@@ -1,12 +1,14 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
-use crate::types::Slot;
+use crate::types::{FirmwareVersion, Slot};
 use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use env_logger::Env;
 use log::{debug, info, warn};
 use nusb::Speed;
+use std::cmp::Ordering;
 use std::fs;
+use std::io::{Write, stdout};
 
 mod fastboot;
 mod firmware;
@@ -97,20 +99,44 @@ fn main() -> anyhow::Result<()> {
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 
-    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
-
     match dev.getvar_u32("Battery") {
         Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
         Err(e) => warn!("{e}"),
     }
 
+    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
+
+    let cwd = args[1].as_str();
+
+    // basic checks that these files are for the correct device
+    let full_dir = fs::canonicalize(cwd)?;
+    let dir_name = full_dir
+        .file_name()
+        .context("Specified directory is invalid!")?
+        .to_string_lossy();
+    ensure!(dir_name.contains(&product), "Specified directory is probably not for this device!");
+
     /* parsing and validation */
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
+
+    // firmware version can also be found in the system or super image,
+    // but this way faster searching through several GBs
+    let new_fw_version = FirmwareVersion::try_from(dir_name.as_ref())?;
+    let old_fw_version = FirmwareVersion::try_from(version_baseband.as_str())?;
+
+    let (old, new) = FirmwareVersion::highlight_difference(&old_fw_version, &new_fw_version);
+    println!();
+    match new_fw_version.cmp(&old_fw_version) {
+        Ordering::Greater => println!("Upgrading firmware {old} -> {new}"),
+        Ordering::Equal => println!("Reinstalling firmware {old} -> {new}"),
+        Ordering::Less => warn!("Downgrading firmware {old} -> {new}"),
+    }
 
     if no_prompt {
         info!("Skipping user prompt");
     } else {
-        println!("Ready to flash device, press ENTER to continue ...");
+        print!("Press {} to continue ...", console::style("ENTER").italic());
+        stdout().flush()?;
         pause();
     }
 
