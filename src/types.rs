@@ -1,12 +1,12 @@
 use crate::utils::formatted_ascii;
 use anyhow::{Context, Result, anyhow};
-use console::StyledObject;
+use console::{Style, StyledObject};
 use derive_more::{AsRef, Deref, DerefMut};
-use indicatif::{ProgressFinish, ProgressStyle};
-use std::borrow::Cow;
+use indicatif::{ProgressStyle};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::str::FromStr;
 use std::time::Duration;
+use regex_lite::Regex;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Slot {
@@ -243,6 +243,76 @@ impl Drop for ProgressBar {
             self.bar.finish_and_clear();
             eprintln!(" {} {} {:>5}", console::style("✗").red().bright(), self.bar.message(), console::style(Self::format_elapsed_ms(self.bar.elapsed())).yellow());
         }
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct FirmwareVersion {
+    model: u16,
+    major: u16,
+    variant: char,
+    minor: u16,
+    build: u16
+}
+
+impl FirmwareVersion {
+    pub fn highlight_difference(left: &Self, right: &Self) -> (String, String) {
+        if left.model != right.model {
+            return (left.highlight_model(Style::new().red().bright()), right.highlight_model(Style::new().green().bright()));
+        }
+        if left.major != right.major {
+            return (left.highlight_major(Style::new().red().bright()), right.highlight_major(Style::new().green().bright()));
+        }
+        if left.variant != right.variant {
+            return (left.highlight_variant(Style::new().red().bright()), right.highlight_variant(Style::new().green().bright()));
+        }
+        if left.minor != right.minor {
+            return (left.highlight_minor(Style::new().red().bright()), right.highlight_minor(Style::new().green().bright()));
+        }
+        if left.build != right.build {
+            return (left.highlight_build(Style::new().red().bright()), right.highlight_build(Style::new().green().bright()));
+        }
+        (left.to_string(), right.to_string())
+    }
+
+    fn highlight_model(&self, style: Style) -> String {
+        style.apply_to(self.to_string()).to_string()
+    }
+
+    fn highlight_major(&self, style: Style) -> String {
+        format!("{}.{}", self.model, style.apply_to(format!("{}.{}.{}.{}", self.major, self.variant, self.minor, self.build)))
+    }
+
+    fn highlight_variant(&self, style: Style) -> String {
+        format!("{}.{}.{}", self.model, self.major, style.apply_to(format!("{}.{}.{}", self.variant, self.minor, self.build)))
+    }
+
+    fn highlight_minor(&self, style: Style) -> String {
+        format!("{}.{}.{}.{}", self.model, self.major, self.variant, style.apply_to(format!("{}.{}", self.minor, self.build)))
+    }
+
+    fn highlight_build(&self, style: Style) -> String {
+        format!("{}.{}.{}.{}.{}", self.model, self.major, self.variant, self.minor, style.apply_to(self.build.to_string()))
+    }
+}
+
+impl TryFrom<&str> for FirmwareVersion {
+    type Error = anyhow::Error;
+    fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
+        let re = Regex::new(r"(\d+)\.(\d+)\.([A-Z])\.(\d+)\.(\d+)")?;
+        let cap = re.captures(value).context("Firmware version regex does not match!")?;
+        let model = u16::from_str(cap.get(1).context("Missing model number")?.as_str())?;
+        let major = u16::from_str(cap.get(2).context("Missing major number")?.as_str())?;
+        let variant = cap.get(3).context("Missing variant character")?.as_str().chars().next().context("Missing variant char")?;
+        let minor = u16::from_str(cap.get(4).context("Missing minor number")?.as_str())?;
+        let build = u16::from_str(cap.get(5).context("Missing build number")?.as_str())?;
+        Ok(Self { model, major, variant, minor, build })
+    }
+}
+
+impl Display for FirmwareVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}.{}.{}", self.model, self.major, self.variant, self.minor, self.build)
     }
 }
 

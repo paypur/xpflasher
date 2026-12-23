@@ -1,14 +1,13 @@
 use crate::types;
-use anyhow::{Context, bail};
+use anyhow::{bail};
 use console::StyledObject;
 use log::{Level, debug, log_enabled, trace};
 use nusb::Speed;
 use std::fmt::Write;
 use std::fs::DirEntry;
-use std::path::{Path, PathBuf};
+use std::path::{PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
-use regex_lite::Regex;
 
 pub fn trace_formatted_hex(message: &str, buffer: &[u8]) {
     if log_enabled!(Level::Trace) {
