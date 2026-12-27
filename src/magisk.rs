@@ -1,9 +1,9 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::sin::Sin;
 use crate::types::Slot;
-use crate::utils::{wait_for_adb, wait_for_fastboot};
+use crate::utils::{flag_value_from_args, wait_for_adb, wait_for_fastboot};
 use anyhow::{Context, bail, ensure};
-use log::{log_enabled, trace, Level, warn};
+use log::{log_enabled, trace, Level, warn, info};
 use regex_lite::Regex;
 use std::fs;
 use std::fs::{File, OpenOptions, Permissions};
@@ -157,4 +157,20 @@ fn adb_check_legacy_sar() -> anyhow::Result<bool> {
         .success();
 
     Ok(legacy_sar)
+}
+
+pub fn apk_from_args(args: &mut Vec<String>) -> Option<PathBuf> {
+    const MAGISK: &str = "--magisk";
+    let magisk = flag_value_from_args(args, MAGISK)
+        .inspect_err(|e| eprintln!("{e}"))
+        .ok()
+        .flatten()
+        .map(PathBuf::from);
+
+    if !cfg!(target_os = "linux") {
+        eprintln!("--magisk flag is only supported on Linux");
+        return None;
+    }
+
+    magisk
 }

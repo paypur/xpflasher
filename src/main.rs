@@ -1,12 +1,11 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
 use crate::types::Slot;
-use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
+use crate::utils::{emmc_sector_count, flag_from_args, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use log::{debug, info, warn};
 use nusb::Speed;
 use std::fs;
-use std::path::{Path, PathBuf};
 
 mod fastboot;
 mod firmware;
@@ -27,31 +26,8 @@ fn main() -> anyhow::Result<()> {
 
     let mut args: Vec<String> = std::env::args().collect();
 
-    let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
-        args.remove(i);
-        true
-    } else {
-        false
-    };
-
-    let magisk_apk = args.iter().position(|s| s == "--magisk")
-         .and_then(|i| {
-             args.remove(i);
-             match i < args.len() {
-                 true => Some(PathBuf::from(args.remove(i))),
-                 false => {
-                    warn!("Missing Magisk apk at argument index {}", i + 1);
-                    None
-                 }
-             }
-         })
-        .and_then(|magisk| {
-            if !cfg!(target_os = "linux") {
-                println!("--magisk flag is only supported on Linux");
-                return None;
-            }
-            Some(magisk)
-        });
+    let no_prompt = flag_from_args(&mut args, "--no-prompt");
+    let magisk_apk = magisk::apk_from_args(&mut args);
 
     if args.len() < 2 {
         let e = anyhow!("Missing directory argument");
@@ -132,9 +108,13 @@ fn main() -> anyhow::Result<()> {
     dev.reboot_system().context("It is safe to restart the device manually")?;
 
     if let Some(magisk) = magisk_apk && let Some(mut boot_image) = boot_image {
-        println!("Patching boot image with {}", magisk.display());
-        magisk::patch_image_with_apk(&mut boot_image, magisk.as_path())?;
-        magisk::flash_image(boot_image, inactive_slot)?;
+        if secure {
+            warn!("Bootloader is locked. Boot image can not be patched with Magisk!");
+        } else {
+            println!("Patching boot image with {}", magisk.display());
+            magisk::patch_image_with_apk(&mut boot_image, magisk.as_path())?;
+            magisk::flash_image(boot_image, inactive_slot)?;
+        }
     };
 
     Ok(())
