@@ -1,7 +1,7 @@
 use crate::fastboot::FastbootDevice;
 use crate::firmware::Firmware;
 use crate::types::{FirmwareVersion, Slot};
-use crate::utils::{emmc_sector_count, speed_as_data_rate, ufs_sector_count};
+use crate::utils::{emmc_sector_count, flag_from_args, speed_as_data_rate, ufs_sector_count};
 use anyhow::{Context, anyhow, bail, ensure};
 use env_logger::Env;
 use log::{debug, info, warn};
@@ -31,12 +31,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut args: Vec<String> = std::env::args().collect();
 
-    let no_prompt = if let Some(i) = args.iter().position(|s| s == "--no-prompt") {
-        args.remove(i);
-        true
-    } else {
-        false
-    };
+    let no_prompt = flag_from_args(&mut args, "--no-prompt");
 
     if args.len() < 2 {
         let e = anyhow!("Missing directory argument");

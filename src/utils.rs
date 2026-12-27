@@ -1,3 +1,4 @@
+use anyhow::bail;
 use log::{Level, log_enabled, trace};
 use nusb::Speed;
 use std::fmt::Write;
@@ -86,7 +87,6 @@ pub fn ufs_sector_count(ufs_info: &[u8]) -> anyhow::Result<u64> {
     Ok(u64::from_be_bytes(unit_descriptor[0x18..=0x1F].try_into()?))
 }
 
-
 /// https://api.riot-os.org/structsdmmc__ext__csd__t.html
 pub fn emmc_sector_count(emmc_info: &[u8]) -> anyhow::Result<u64> {
     // debug!("{}", formatted_hex("EMMC", emmc_info));
@@ -103,4 +103,25 @@ pub fn is_not_found(error: &anyhow::Error) -> bool {
     error.chain()
          .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
          .any(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
+}
+
+pub fn flag_from_args(args: &mut Vec<String>, flag: &str) -> bool {
+    if let Some(i) = args.iter().position(|s| s == flag) {
+        args.remove(i);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn flag_value_from_args(args: &mut Vec<String>, flag: &str) -> anyhow::Result<Option<String>> {
+    if let Some(i) = args.iter().position(|s| s == flag) {
+        args.remove(i);
+        if i >= args.len() {
+            bail!("Missing flag value at argument index {}", i + 1);
+        };
+        Ok(Some(args.remove(i)))
+    } else {
+        Ok(None)
+    }
 }
