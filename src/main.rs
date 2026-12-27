@@ -81,38 +81,11 @@ fn main() -> anyhow::Result<()> {
 
     /* fastboot variables */
     let _max_download_size = dev.getvar_u32("max-download-size")?;
-    let product = dev.getvar_string("product")?;
-    println!("↳ product: {}", product);
-
-    // basic checks that these files are for the correct device
-    if !fs::canonicalize(cwd)?
-        .file_name()
-        .context("Specified directory is invalid!")?
-        .to_string_lossy()
-        .contains(product.as_str()) {
-        bail!("Specified directory is probably not for this device!");
-    }
-
-    // let _version = dev.getvar_string("version")?;
-    // let _version_bootloader = dev.getvar_string("version-bootloader")?;
-
-    let version_baseband = dev.getvar_string("version-baseband")?;
-    println!("↳ version-baseband: {}", version_baseband);
-
-    // let _serial_number = dev.getvar_string("serialno")?;
-    // let _is_secure = dev.getvar_string("secure")? == "yes";
+    let product = dev.getvar_string("product").inspect(|s| println!(" ↳ product: {s}"))?;
+    let _version_baseband = dev.getvar_bool("version-baseband").inspect(|b| println!(" ↳ version-baseband: {b}"))?;
+    let secure = dev.getvar_bool("secure").inspect(|b| println!(" ↳ secure: {b}"))?;
+    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
     let sector_size = dev.getvar_u32("Sector-size")?; // probably 4096
-    // let _loader_version = dev.getvar_string("Loader-version")?;
-    // let _phone_id = dev.getvar_string("Phone-id")?;
-    // let _device_id = dev.getvar_string("Device-id")?;
-    // let _platform_id = dev.getvar_string("Platform-id")?;
-    // let _rooting_status = dev.getvar_string("Rooting-status")?;
-    // let _default_security = dev.getvar_string("Default-security")? == "ON";
-    // let _keystore_counter = dev.getvar_string("Keystore-counter")?;
-    // let _security_state = dev.getvar_string("Security-state")?;
-    // let _s1_root = dev.getvar_string("S1-root")?;
-    // let _sake_root = dev.getvar_string("Sake-root")?;
-
     // TODO: times out if there's an error reading emmc when ufs should work, causing a misleading error message
     let sector_count = dev.command("Get-ufs-info")
                           .and_then(|info| ufs_sector_count(&info))
@@ -121,19 +94,26 @@ fn main() -> anyhow::Result<()> {
                               dev.command("Get-emmc-info")
                                  .and_then(|info| emmc_sector_count(&info))
                           })?;
-
     let partition_size = sector_count * sector_size as u64 / 1024;
     debug!("Partition size: {partition_size} KiB");
 
-    let root_key_hash = dev.command("Get-root-key-hash")?.to_hexadecimal_string();
-
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
-
-    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
+    let inactive_slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
 
     match dev.getvar_u32("Battery") {
         Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
         Err(e) => warn!("{e}"),
+    }
+
+    let cwd = args[1].as_str();
+
+    // basic checks that these files are for the correct device
+    if !fs::canonicalize(cwd)?
+        .file_name()
+        .context("Specified directory is invalid!")?
+        .to_string_lossy()
+        .contains(product.as_str()) {
+        bail!("Specified directory is probably not for this device!");
     }
 
     /* parsing and validation */
@@ -161,7 +141,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     /* flashing */
-    firmware.flash(&mut dev, other_slot)?;
+    firmware.flash(&mut dev, inactive_slot)?;
 
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")?;
@@ -170,7 +150,7 @@ fn main() -> anyhow::Result<()> {
         println!("Patching boot image with {magisk}");
         let magisk = Path::new(&magisk);
         magisk::patch_image_with_apk(&mut boot_image, magisk, temp_dir.path())?;
-        magisk::flash_image(&boot_image, other_slot)?;
+        magisk::flash_image(&boot_image, inactive_slot)?;
     };
 
     Ok(())
