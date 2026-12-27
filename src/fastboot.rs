@@ -165,7 +165,7 @@ impl FastbootDevice {
 
     pub fn set_active_slot(&mut self, slot: Slot) -> anyhow::Result<()> {
         self.command(format!("set_active:{slot}")).context("Failed to set active slot")?;
-        println!("Set active slot to {slot:#}.");
+        info!("Set active slot to {slot:#}.");
         Ok(())
     }
 

@@ -99,12 +99,12 @@ fn main() -> anyhow::Result<()> {
 
     ensure!(dev.getvar_u32("slot-count")? == 2, "Slot count is not 2! Potentially unsupported device");
 
+    let _current_slot = dev.getvar_string("current-slot").inspect(|s| println!(" ↳ current-slot: {}", s))?;
+
     match dev.getvar_u32("Battery") {
         Ok(b) => if b < 15 { bail!("Battery level is too low ({b} < 15). Charge your device before flashing!") },
         Err(e) => warn!("{e}"),
     }
-
-    let other_slot: Slot = TryInto::<Slot>::try_into(dev.getvar_string("current-slot")?)?.other();
 
     let cwd = args[1].as_str();
 
@@ -141,7 +141,10 @@ fn main() -> anyhow::Result<()> {
     }
 
     /* flashing */
-    firmware.flash(&mut dev, other_slot)?;
+    // always target slot A because for devices that use dynamic partitions,
+    // all slot B logical partitions in the super partition are empty,
+    // which makes slot B unbootable :(
+    firmware.flash(&mut dev, Slot::A)?;
 
     // dev.print_firmware_history()?;
     dev.reboot_system().context("It is safe to restart the device manually")

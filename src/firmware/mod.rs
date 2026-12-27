@@ -51,20 +51,20 @@ impl Firmware {
         }
     }
 
-    fn flash_inner(mut self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
+    fn flash_inner(mut self, dev: &mut FastbootDevice, target_slot: Slot) -> anyhow::Result<()> {
+        dev.set_active_slot(target_slot)?;
         dev.enter_flash_mode()?;
         // partition just has to be first on 1VI, otherwise causes a bootloop
         Self::flash_partitions(dev, self.partitions)?;
 
-        let slots = PartitionSlots::from(dev, self.sins.iter().chain(self.boot_config.boot_images.iter()), inactive_slot)?;
-        Self::sort_sins(&mut self.sins, inactive_slot, &slots);
+        let slots = PartitionSlots::from(dev, self.sins.iter().chain(self.boot_config.boot_images.iter()), target_slot)?;
+        Self::sort_sins(&mut self.sins, target_slot, &slots);
 
         Self::flash_sins(dev, self.sins, &slots)?;
         Self::flash_trim_areas(dev, self.trim_areas)?;
         Self::flash_boot(dev, self.boot_config, &slots)?;
         dev.exit_flash_mode()?;
         dev.sync()?;
-        dev.set_active_slot(inactive_slot)?;
         println!("\nFlashing complete!");
         Ok(())
     }
