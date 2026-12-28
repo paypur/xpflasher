@@ -59,8 +59,6 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let cwd = args[1].as_str();
-
     let mut dev = FastbootDevice::open()?;
     check_usb_speed(&dev);
 
@@ -68,15 +66,6 @@ fn main() -> anyhow::Result<()> {
     let _max_download_size = dev.getvar_u32("max-download-size")?;
     let product = dev.getvar_string("product")?;
     println!(" ↳ product: {}", product);
-
-    // basic checks that these files are for the correct device
-    if !fs::canonicalize(cwd)?
-        .file_name()
-        .context("Specified directory is invalid!")?
-        .to_string_lossy()
-        .contains(product.as_str()) {
-        bail!("Specified directory is probably not for this device!");
-    }
 
     let version_baseband = dev.getvar_string("version-baseband")?;
     println!(" ↳ version-baseband: {}", version_baseband);
