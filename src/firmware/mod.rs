@@ -35,7 +35,7 @@ impl Firmware {
     }
 
     pub fn flash(self, dev: &mut FastbootDevice, inactive_slot: Slot) -> anyhow::Result<()> {
-        println!("Flashing to inactive slot {inactive_slot:#}");
+        println!("Flashing to slot {inactive_slot:#}");
         match self.flash_inner(dev, inactive_slot) {
             Err(e) => {
                 if is_connection_aborted(&e) {
