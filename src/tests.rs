@@ -10,6 +10,9 @@ pub mod test_consts {
     pub const FIRMWARE_5_V: &str = "tests/data/firmware/XQ-DE72_Customized_HK_67.2.A.3.194";
     pub const FIRMWARE_10_V: &str = "tests/data/firmware/XQ-CQ72_Customized_HK_64.2.A.2.272";
     pub const FIRMWARE_PRO: &str = "tests/data/firmware/XQ-AQ52_Customized_EU_58.2.A.10.240-R4C";
+    pub const FIRMWARE_1_II: &str = "tests/data/firmware/XQ-AT72_Customized_CN_58.2.A.10.44A-R12C";
+    pub const FIRMWARE_5_II: &str = "tests/data/firmware/XQ-AS72_Customized_CN_58.2.A.10.126";
+    pub const FIRMWARE_10_II: &str = "tests/data/firmware/XQ-AU52_Altice_FR_PT_59.2.A.0.463-R4C";
     pub const FIRMWARE_1: &str = "tests/data/firmware/J9150_Customized_JP_55.2.A.4.332-R5C";
     pub const FIRMWARE_5: &str = "tests/data/firmware/J9260_Customized_JP_55.2.A.4.332-R4C";
     pub const FIRMWARE_8_LITE: &str = "tests/data/firmware/J3273_MVNO_JP_56.1.A.0.540-R7C";

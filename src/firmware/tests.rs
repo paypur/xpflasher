@@ -1,13 +1,13 @@
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-    use anyhow::Context;
-    use paste::paste;
     use crate::firmware::Firmware;
     use crate::firmware::sin::Sin;
     use crate::tests::test_consts::*;
     use crate::tests::test_utils::*;
     use crate::types::Slot;
+    use anyhow::Context;
+    use paste::paste;
+    use std::path::Path;
 
     fn firmware_parsing_and_validation(fw_dir: &str) {
         init_logger();
@@ -36,6 +36,9 @@ mod tests {
     add_firmware_test!(_5v, FIRMWARE_5_V);
     add_firmware_test!(_10v, FIRMWARE_10_V);
     add_firmware_test!(_pro, FIRMWARE_PRO);
+    add_firmware_test!(_1ii, FIRMWARE_1_II);
+    add_firmware_test!(_5ii, FIRMWARE_5_II);
+    add_firmware_test!(_10ii, FIRMWARE_10_II);
     add_firmware_test!(_1, FIRMWARE_1);
     add_firmware_test!(_5, FIRMWARE_5);
     add_firmware_test!(_8_lite, FIRMWARE_8_LITE);
