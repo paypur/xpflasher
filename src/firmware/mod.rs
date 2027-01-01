@@ -72,14 +72,14 @@ impl Firmware {
         Ok(())
     }
 
-    /// Sorts sins by inactive slot, active slot, then unslotted
-    fn sort_sins(sins: &mut [Sin], inactive_slot: Slot, slots: &PartitionSlots) {
+    /// Sorts sins by active slot, inactive slot, then unslotted
+    fn sort_sins(sins: &mut [Sin], target_slot: Slot, slots: &PartitionSlots) {
         sins.sort_by(|x, y| {
             match (slots.target_slot(x), slots.target_slot(y)) {
                 (Some(s_x), Some(s_y)) => {
-                    if s_x == inactive_slot {
+                    if s_x == target_slot {
                         Ordering::Less
-                    } else if s_y == inactive_slot {
+                    } else if s_y == target_slot {
                         Ordering::Greater
                     } else {
                         Ordering::Equal
@@ -206,26 +206,26 @@ impl UnvalidatedFirmware {
 
 struct PartitionSlots {
     set: HashSet<String>,
-    inactive_slot: Slot
+    target_slot: Slot
 }
 
 impl PartitionSlots {
-    fn from<'a>(dev: &mut FastbootDevice, sins: impl Iterator<Item = &'a Sin>, inactive_slot: Slot) -> anyhow::Result<Self> {
+    fn from<'a>(dev: &mut FastbootDevice, sins: impl Iterator<Item = &'a Sin>, target_slot: Slot) -> anyhow::Result<Self> {
         let mut set = HashSet::new();
         for sin in sins {
             if dev.command(format!("getvar:has-slot:{}", sin.prefix))? == b"yes" {
                 set.insert(sin.prefix.clone());
             }
         }
-        Ok(Self { set, inactive_slot })
+        Ok(Self { set, target_slot })
     }
 
     fn target_slot(&self, sin: &Sin) -> Option<Slot> {
         self.set.contains(&sin.prefix).then(|| {
             if sin.other {
-                self.inactive_slot.other()
+                self.target_slot.other()
             } else {
-                self.inactive_slot
+                self.target_slot
             }
         })
     }
