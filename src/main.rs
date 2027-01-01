@@ -100,7 +100,7 @@ fn main() -> anyhow::Result<()> {
     let firmware = Firmware::from(cwd, &root_key_hash, partition_size)?;
 
     // firmware version can also be found in the system or super image,
-    // but this way faster searching through several GBs
+    // but this way faster than searching through several GBs
     let new_fw_version = FirmwareVersion::try_from(dir_name.as_ref())?;
     let old_fw_version = FirmwareVersion::try_from(version_baseband.as_str())?;
 
